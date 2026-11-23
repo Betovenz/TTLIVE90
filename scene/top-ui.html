@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เลือกส่วนบนของฉาก</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#14121f; --panel:#1f1c30; --line:#34304d; --text:#f1eefc; --muted:#a39fbd; --accent:#ffb84d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 Kanit, Tahoma, sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:24px 16px 40px; }
+  h1 { margin:0 0 4px; font-size:26px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap:18px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .card canvas { display:block; width:100%; height:auto; background:#07040f; }
+  .info { padding:12px 16px 16px; }
+  .info h2 { margin:0 0 4px; font-size:19px; }
+  .info h2 span { display:inline-block; background:var(--accent); color:#1b1400; border-radius:8px; padding:0 9px; margin-right:8px; font-weight:800; }
+  .info p { margin:0; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>เลือกส่วนบนของฉาก (ชื่อธีม · เวลา · Top 5 · วิธีเล่น)</h1>
+  <p class="sub">แต่ละแบบแสดงส่วนบนของฉาก K-POP ขนาดจริง (กว้าง 1080) ใส่อันดับ 1–5 ตัวอย่างไว้ แต้มขยับและสลับอันดับให้ดู เลือกแบบแล้วบอกหมายเลขได้เลย</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+(() => {
+  const W = 1080, H = 600;
+  const FONT = 'Kanit, Tahoma, sans-serif';
+  const COLORS = ['#ff5fb7', '#43f0c8', '#a77bff', '#ffc93d', '#4cc9f0'];
+  // Sample Top 5; the 2nd and 3rd swap now and then so overtaking can be seen.
+  const PEOPLE = [
+    { name: 'มะปราง', pts: 320 }, { name: 'Beam', pts: 214 }, { name: 'ต้นข้าว', pts: 198 },
+    { name: 'ฟ้าใส', pts: 75 }, { name: 'Ice', pts: 41 },
+  ].map((p, i) => ({ ...p, color: COLORS[i] }));
+  const HOW = [
+    ['🎁', 'ส่งของขวัญ = แต้มของตัวเอง'],
+    ['🎤', 'ติด Top ได้ขึ้นเวที · ที่ 1 = เซ็นเตอร์'],
+    ['🔦', 'พิมพ์ 1–4 เลือกสีแท่งไฟ'],
+    ['📣', 'พิมพ์ "แชนท์" ชูแท่งไฟ'],
+  ];
+  const TITLE = 'คอนเสิร์ต K-POP', PHASE = 'ศึกชิงเซ็นเตอร์';
+  let t = 0;
+
+  // ---------- helpers ----------
+  function rr(c, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath(); c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+  function text(c, s, x, y, size, color, o = {}) {
+    c.font = `${o.weight || 600} ${size}px ${FONT}`;
+    c.textAlign = o.align || 'center'; c.textBaseline = 'middle';
+    if (o.stroke) { c.lineWidth = o.strokeW || 4; c.strokeStyle = o.stroke; c.lineJoin = 'round'; c.strokeText(s, x, y); }
+    c.fillStyle = color; c.fillText(s, x, y);
+  }
+  function fitSize(c, s, size, maxW, weight = 600) {
+    c.font = `${weight} ${size}px ${FONT}`;
+    const w = c.measureText(s).width;
+    return w <= maxW ? size : Math.floor(size * maxW / w);
+  }
+  const emojiCache = new Map();
+  function emoji(c, e, x, y, size) {
+    let img = emojiCache.get(e);
+    if (!img) {
+      img = new Image();
+      const code = [...e].map((ch) => ch.codePointAt(0).toString(16)).filter((h) => h !== 'fe0f').join('-');
+      img.src = `https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/${code}.png`;
+      emojiCache.set(e, img);
+    }
+    if (img.complete && img.naturalWidth) c.drawImage(img, x - size / 2, y - size / 2, size, size);
+  }
+  function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+  function glow(c, x, y, r, color, a) {
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, hexA(color, a)); g.addColorStop(1, hexA(color, 0));
+    c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  const seg = new Intl.Segmenter('th', { granularity: 'grapheme' });
+  const initialOf = (n) => { const g = [...seg.segment(n)].map((s) => s.segment); return (/^[เแโใไ]$/.test(g[0]) ? g[1] : g[0]).toUpperCase(); };
+  // Viewer badge: colored circle with the first letter, as in the scene.
+  function avatar(c, x, y, r, p, ring = '#fff') {
+    c.fillStyle = p.color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    c.lineWidth = Math.max(3, r / 7); c.strokeStyle = ring; c.stroke();
+    text(c, initialOf(p.name), x, y + r * 0.06, r * 1.05, '#fff', { weight: 800, stroke: 'rgba(0,0,0,0.25)', strokeW: 3 });
+  }
+  const fmt = (n) => Math.round(n).toLocaleString('en-US');
+  function title(c, y, size = 86) {
+    c.save(); c.shadowColor = '#ff4fd8'; c.shadowBlur = 26;
+    const g = c.createLinearGradient(0, y - 40, 0, y + 40); g.addColorStop(0, '#fff0fb'); g.addColorStop(1, '#ff4fd8');
+    text(c, TITLE, W / 2, y, size, g, { weight: 800, stroke: '#2a0640', strokeW: 10 });
+    c.restore();
+  }
+  const timeLeft = () => { const s = 269 - Math.floor(t % 270); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  // Ranking right now: points tick up; #2 and #3 trade places every few seconds.
+  function ranking() {
+    const swap = Math.floor(t / 5) % 2 === 1;
+    const list = PEOPLE.map((p, i) => ({ ...p, pts: p.pts + Math.floor(t * (5 - i) * 0.6) + (swap && i === 2 ? 40 : 0) }));
+    return list.sort((a, b) => b.pts - a.pts);
+  }
+
+  // Scene behind: arena dome, truss and the top of the giant screen, so the HUD is seen in place.
+  function backdrop(c) {
+    const g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#04010a'); g.addColorStop(0.6, '#110524'); g.addColorStop(1, '#240a3d');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.strokeStyle = 'rgba(150,120,220,0.15)'; c.lineWidth = 3;
+    for (let k = 0; k < 3; k++) { c.beginPath(); c.moveTo(-20, 620 + k * 22); c.quadraticCurveTo(W / 2, 500 + k * 18, W + 20, 620 + k * 22); c.stroke(); }
+    c.strokeStyle = '#474066'; c.lineWidth = 4; c.strokeRect(-10, 554, W + 20, 26);
+    for (let k = 0; k < 10; k++) glow(c, 45 + k * 110, 585, 22, COLORS[k % 4], 0.9);
+    rr(c, 224, 590, 632, 30, 14); c.fillStyle = '#181426'; c.fill();
+    text(c, '↓ จอยักษ์และเวที', W - 20, 575, 18, 'rgba(255,255,255,0.35)', { align: 'right', weight: 400 });
+  }
+
+  // ---------- 1. Podium ----------
+  function v1(c) {
+    title(c, 70, 74);
+    const tl = `${PHASE} · ${timeLeft()}`;
+    rr(c, W / 2 - 190, 122, 380, 48, 24); c.fillStyle = 'rgba(20,12,40,0.85)'; c.fill();
+    c.lineWidth = 2; c.strokeStyle = 'rgba(255,209,102,0.6)'; c.stroke();
+    text(c, tl, W / 2, 147, 26, '#fff');
+    const R = ranking();
+    // podium 2 · 1 · 3
+    const base = 470, spots = [[1, 300, 120], [0, 540, 160], [2, 780, 95]];
+    for (const [idx, x, ph] of spots) {
+      const p = R[idx], w = 210;
+      const g = c.createLinearGradient(0, base - ph, 0, base);
+      g.addColorStop(0, hexA(idx === 0 ? '#ffd166' : idx === 1 ? '#d9e2ff' : '#ffb38a', 0.9)); g.addColorStop(1, 'rgba(40,20,70,0.9)');
+      rr(c, x - w / 2, base - ph, w, ph, 14); c.fillStyle = g; c.fill();
+      text(c, String(idx + 1), x, base - ph / 2 + 10, 64, 'rgba(26,12,46,0.55)', { weight: 800 });
+      const ay = base - ph - 62, ar = idx === 0 ? 46 : 38;
+      if (idx === 0) { glow(c, x, ay, 110, '#ffd166', 0.35); emoji(c, '👑', x, ay - ar - 14, 44); }
+      avatar(c, x, ay, ar, p, idx === 0 ? '#ffd166' : '#fff');
+      text(c, p.name, x, base - ph + 22, fitSize(c, p.name, 26, w - 20, 800), '#1a0f2e', { weight: 800 });
+      text(c, `${fmt(p.pts)} แต้ม`, x, base - ph + 52, 20, '#1a0f2e', { weight: 600 });
+      if (idx === 0) text(c, 'CENTER', x, ay + ar + 2, 16, '#1a0f2e', { weight: 800 });
+    }
+    // #4–#5 small rows on the sides
+    [[3, 70], [4, W - 70]].forEach(([idx, x]) => {
+      const p = R[idx];
+      avatar(c, x, 330, 28, p);
+      text(c, `#${idx + 1}`, x, 284, 20, '#d8d0f0', { weight: 800 });
+      text(c, p.name, x, 378, 20, '#fff', { weight: 600 });
+      text(c, `${fmt(p.pts)}`, x, 404, 18, '#ffd166', { weight: 600 });
+      text(c, `อีก ${R[idx - 1].pts - p.pts + 1} แซง`, x, 428, 16, '#ff8fb3', { weight: 600 });
+    });
+    // how-to as one row of 4 equal chips
+    const cw = (W - 60 - 24) / 4;
+    HOW.forEach(([ic, s], i) => {
+      const x = 30 + i * (cw + 8);
+      rr(c, x, 492, cw, 40, 20); c.fillStyle = 'rgba(255,255,255,0.08)'; c.fill();
+      emoji(c, ic, x + 22, 512, 22);
+      text(c, s, x + 38, 513, fitSize(c, s, 18, cw - 46, 400), '#ece6ff', { align: 'left', weight: 400 });
+    });
+  }
+
+  // ---------- 2. TV scoreboard ----------
+  function v2(c) {
+    title(c, 62, 70);
+    const R = ranking(), top = R[0].pts;
+    const x0 = 30, w = W - 60, y0 = 118;
+    rr(c, x0, y0, w, 52, 14); c.fillStyle = '#ff4fd8'; c.fill();
+    text(c, `🏆  ${PHASE}`, x0 + 22, y0 + 27, 26, '#fff', { align: 'left', weight: 800 });
+    rr(c, x0 + w - 170, y0 + 8, 156, 36, 18); c.fillStyle = 'rgba(20,6,40,0.85)'; c.fill();
+    text(c, `⏱ ${timeLeft()}`, x0 + w - 92, y0 + 27, 24, '#fff', { weight: 800 });
+    R.forEach((p, i) => {
+      const y = y0 + 62 + i * 62, rowH = 56;
+      rr(c, x0, y, w, rowH, 12); c.fillStyle = i === 0 ? 'rgba(255,209,102,0.18)' : 'rgba(20,12,40,0.82)'; c.fill();
+      if (i === 0) { c.lineWidth = 2; c.strokeStyle = '#ffd166'; c.stroke(); }
+      rr(c, x0 + 10, y + 10, 44, 36, 10); c.fillStyle = i === 0 ? '#ffd166' : 'rgba(255,255,255,0.12)'; c.fill();
+      text(c, String(i + 1), x0 + 32, y + 29, 24, i === 0 ? '#1a0f2e' : '#fff', { weight: 800 });
+      avatar(c, x0 + 88, y + 28, 22, p);
+      text(c, p.name, x0 + 122, y + 29, 24, '#fff', { align: 'left', weight: 600 });
+      if (i === 0) emoji(c, '👑', x0 + 122 + c.measureText(p.name).width + 22, y + 26, 26);
+      const bx = x0 + 330, bw = w - 330 - 220;
+      rr(c, bx, y + 22, bw, 12, 6); c.fillStyle = 'rgba(255,255,255,0.1)'; c.fill();
+      rr(c, bx, y + 22, Math.max(12, bw * p.pts / top), 12, 6); c.fillStyle = p.color; c.fill();
+      text(c, fmt(p.pts), x0 + w - 110, y + 29, 26, '#ffd166', { align: 'right', weight: 800 });
+      text(c, i === 0 ? 'CENTER' : `อีก ${R[i - 1].pts - p.pts + 1}`, x0 + w - 18, y + 29, 18, i === 0 ? '#ffd166' : '#ff8fb3', { align: 'right', weight: 600 });
+    });
+    // how-to rotates one line at a time
+    const k = Math.floor(t / 3) % HOW.length;
+    rr(c, x0, 498, w, 40, 20); c.fillStyle = 'rgba(255,255,255,0.07)'; c.fill();
+    emoji(c, HOW[k][0], x0 + 26, 518, 24);
+    text(c, `วิธีเล่น: ${HOW[k][1]}`, x0 + 48, 519, 21, '#ece6ff', { align: 'left', weight: 400 });
+  }
+
+  // ---------- 3. Center spotlight card ----------
+  function v3(c) {
+    title(c, 64, 72);
+    text(c, `${PHASE} · เหลือ ${timeLeft()}`, W / 2, 128, 24, '#ffd0f2', { weight: 600 });
+    const R = ranking(), p = R[0];
+    // big card for the center
+    const x = 30, y = 158, w = 500, h = 300;
+    rr(c, x, y, w, h, 24);
+    const g = c.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, 'rgba(255,209,102,0.35)'); g.addColorStop(1, 'rgba(40,14,70,0.95)');
+    c.fillStyle = g; c.fill(); c.lineWidth = 3; c.strokeStyle = '#ffd166'; c.stroke();
+    glow(c, x + 110, y + 150, 140, '#ffd166', 0.35);
+    emoji(c, '👑', x + 110, y + 52, 52);
+    avatar(c, x + 110, y + 150, 66, p, '#ffd166');
+    text(c, 'NOW CENTER', x + 205, y + 64, 22, '#ffd166', { align: 'left', weight: 800 });
+    text(c, p.name, x + 205, y + 118, fitSize(c, p.name, 52, w - 225, 800), '#fff', { align: 'left', weight: 800 });
+    text(c, `${fmt(p.pts)} แต้ม`, x + 205, y + 172, 34, '#ffd166', { align: 'left', weight: 800 });
+    text(c, `นำ #2 อยู่ ${R[0].pts - R[1].pts} แต้ม`, x + 205, y + 216, 22, '#ffd0de', { align: 'left', weight: 400 });
+    text(c, 'ส่งแซงเพื่อยืนกลางเวที!', x + 205, y + 252, 20, 'rgba(255,255,255,0.7)', { align: 'left', weight: 400 });
+    // #2–#5 on the right
+    R.slice(1).forEach((q, i) => {
+      const ry = y + i * 76, rx = 550, rw = W - rx - 30;
+      rr(c, rx, ry, rw, 68, 16); c.fillStyle = 'rgba(20,12,40,0.82)'; c.fill();
+      c.lineWidth = 2; c.strokeStyle = hexA(q.color, 0.6); c.stroke();
+      text(c, `#${i + 2}`, rx + 30, ry + 35, 24, '#d8d0f0', { weight: 800 });
+      avatar(c, rx + 84, ry + 34, 24, q);
+      text(c, q.name, rx + 120, ry + 24, 22, '#fff', { align: 'left', weight: 600 });
+      text(c, `อีก ${R[i].pts - q.pts + 1} แซง #${i + 1}`, rx + 120, ry + 50, 17, '#ff8fb3', { align: 'left', weight: 400 });
+      text(c, fmt(q.pts), rx + rw - 18, ry + 35, 26, '#ffd166', { align: 'right', weight: 800 });
+    });
+    // how-to as 4 icon chips
+    HOW.forEach(([ic, s], i) => {
+      const cw = (W - 60 - 30) / 4, cx = 30 + i * (cw + 10);
+      rr(c, cx, 478, cw, 56, 14); c.fillStyle = 'rgba(255,255,255,0.07)'; c.fill();
+      emoji(c, ic, cx + 26, 506, 26);
+      text(c, s, cx + 46, 507, fitSize(c, s, 17, cw - 54, 400), '#ece6ff', { align: 'left', weight: 400 });
+    });
+  }
+
+  // ---------- 4. Compact neon strip ----------
+  function v4(c) {
+    // title left, countdown ring right, all in one header
+    c.save(); c.shadowColor = '#ff4fd8'; c.shadowBlur = 22;
+    const g = c.createLinearGradient(0, 30, 0, 100); g.addColorStop(0, '#fff0fb'); g.addColorStop(1, '#ff4fd8');
+    text(c, TITLE, 40, 66, 66, g, { align: 'left', weight: 800, stroke: '#2a0640', strokeW: 9 });
+    c.restore();
+    text(c, PHASE, 44, 118, 24, '#ffd0f2', { align: 'left', weight: 600 });
+    const s = 269 - Math.floor(t % 270), cx = W - 90, cy = 78, r = 50;
+    c.lineWidth = 10; c.lineCap = 'round';
+    c.strokeStyle = 'rgba(255,255,255,0.12)'; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.stroke();
+    c.strokeStyle = '#ff5fb7'; c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (s / 300)); c.stroke();
+    c.lineCap = 'butt';
+    text(c, timeLeft(), cx, cy + 2, 26, '#fff', { weight: 800 });
+    // Top 5 as a row of avatars, the center biggest
+    const R = ranking(), order = [3, 1, 0, 2, 4];
+    const xs = [150, 330, 540, 750, 930], sizes = [40, 52, 74, 52, 40];
+    order.forEach((idx, k) => {
+      const p = R[idx], x = xs[k], ar = sizes[k], y = 270;
+      if (idx === 0) { glow(c, x, y, 150, '#ffd166', 0.3); emoji(c, '👑', x, y - ar - 20, 46); }
+      avatar(c, x, y, ar, p, idx === 0 ? '#ffd166' : '#fff');
+      rr(c, x - 22, y + ar - 14, 44, 28, 14); c.fillStyle = idx === 0 ? '#ffd166' : '#2a1d44'; c.fill();
+      text(c, `#${idx + 1}`, x, y + ar, 18, idx === 0 ? '#1a0f2e' : '#fff', { weight: 800 });
+      text(c, p.name, x, y + ar + 40, fitSize(c, p.name, idx === 0 ? 30 : 22, 170, 700), '#fff', { weight: 700 });
+      text(c, `${fmt(p.pts)} แต้ม`, x, y + ar + 72, idx === 0 ? 24 : 19, '#ffd166', { weight: 600 });
+      if (idx > 0) text(c, `อีก ${R[idx - 1].pts - p.pts + 1}`, x, y + ar + 98, 16, '#ff8fb3', { weight: 600 });
+    });
+    // how-to in one thin line
+    const line = HOW.map(([, s2]) => s2).join('   ·   ');
+    text(c, line, W / 2, 520, fitSize(c, line, 20, W - 60, 400), 'rgba(236,230,255,0.75)', { weight: 400 });
+  }
+
+  const VARIANTS = [
+    [v1, 'โพเดียม', 'Top 3 ยืนบนแท่นรางวัล 2-1-3 อันดับ 1 มีมงกุฎและป้าย CENTER อันดับ 4-5 อยู่ข้างๆ วิธีเล่นเป็นแถบสั้นแถวเดียว ดูเป็นงานประกาศรางวัล'],
+    [v2, 'สกอร์บอร์ดทีวี', 'ตารางคะแนนแบบรายการทีวี 5 แถว มีแถบเทียบแต้มกับที่ 1 และบอก "อีกกี่แต้มแซง" เวลาอยู่ในหัวตาราง วิธีเล่นสลับทีละบรรทัด อ่านอันดับง่ายที่สุด'],
+    [v3, 'การ์ดเซ็นเตอร์', 'เซ็นเตอร์ได้การ์ดใหญ่ ชื่อตัวโต บอกว่านำที่ 2 อยู่เท่าไหร่ ฝั่งขวาเป็นที่ 2-5 วิธีเล่นเป็น 4 ช่องมีไอคอน เน้นให้อยากแย่งที่ 1'],
+    [v4, 'แถบนีออนกะทัดรัด', 'ชื่อธีมกับนาฬิกาวงกลมอยู่แถวเดียวกัน Top 5 เป็นวงกลมเรียงแถว ที่ 1 ตรงกลางใหญ่สุด สะท้อนตำแหน่งยืนบนเวทีจริง (4-2-1-3-5) กินพื้นที่น้อย'],
+  ];
+  const cards = VARIANTS.map(([fn, name, desc], i) => {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `<canvas width="${W}" height="${H}"></canvas><div class="info"><h2><span>${i + 1}</span>${name}</h2><p>${desc}</p></div>`;
+    document.getElementById('grid').append(el);
+    return { fn, c: el.querySelector('canvas').getContext('2d') };
+  });
+  let last = performance.now();
+  function frame(now) {
+    t += Math.min(0.07, (now - last) / 1000); last = now;
+    for (const k of cards) { backdrop(k.c); k.fn(k.c); }
+    requestAnimationFrame(frame);
+  }
+  document.fonts.ready.then(() => requestAnimationFrame(frame));
+})();
+</script>
+</body>
+</html>

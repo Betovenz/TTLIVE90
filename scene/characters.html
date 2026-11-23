@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เลือกแบบตัวละคร</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#14121f; --panel:#1f1c30; --line:#34304d; --text:#f1eefc; --muted:#a39fbd; --accent:#ffb84d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 Kanit, Tahoma, sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:24px 16px 40px; }
+  h1 { margin:0 0 4px; font-size:26px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap:18px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .card canvas { display:block; width:100%; height:auto; background:#120c22; }
+  .info { padding:12px 16px 16px; }
+  .info h2 { margin:0 0 4px; font-size:19px; }
+  .info h2 span { display:inline-block; background:var(--accent); color:#1b1400; border-radius:8px; padding:0 9px; margin-right:8px; font-weight:800; }
+  .info p { margin:0; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>เลือกแบบตัวละคร</h1>
+  <p class="sub">แต่ละแบบ แถวบนขยายให้เห็นท่าทาง (ยืน · เดิน · ดีใจ · ถือของ) แถวล่างคือขนาดจริงในฉาก 1080×1920 คนดูแต่ละคนได้หน้าตาสุ่มจากชื่อของเขา</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script src="/scene/characters.js"></script>
+<script>
+  const INFO = {
+    A: 'หัวโต ตัวเล็ก เส้นขอบเข้ม ทรงผม 6 แบบ หน้าชัดแม้ตัวเล็กในฉาก ใกล้แบบเดิมแต่ละเอียดกว่ามาก',
+    B: 'สัดส่วนสมจริงขึ้น ไม่มีเส้นขอบ โทนสีแบบภาพประกอบแบรนด์ ดูทันสมัย แต่ตอนตัวเล็กหน้าจะไม่ค่อยชัด',
+    C: 'ตัวกลมเป็นก้อน ขอบขาวแบบสติกเกอร์ ตาโต มีหมวก/โบว์/หูแมว เด่นมากบนพื้นมืด น่ารักที่สุด',
+    D: 'แมว หมา หมี กระต่าย แพนด้า ใส่เสื้อ จำง่าย ไม่ต้องคิดเรื่องสีผิว และต่างจากคู่แข่งชัด',
+    E: 'คนสไตล์ไอดอล/แฟนคลับ K-POP ผมแฟชั่น 6 ทรง สีผมพาสเทล-บลอนด์ ตาประกาย ชุดสตรีท/เบลเซอร์/กระโปรงจีบ พร้อมแอคเซสซอรี',
+  };
+  const NAMES = ['มะปราง', 'ต้นข้าว', 'พลอย', 'ภูผา', 'น้ำหวาน', 'แบงค์', 'ฟ้าใส', 'Mint', 'จูน', 'Beam', 'เอิร์ธ', 'ส้มโอ', 'Nine', 'ไข่มุก'];
+  const COLORS = ['#ff6b6b', '#ffd166', '#06d6a0', '#4cc9f0', '#b388ff', '#ff8fab', '#f4a261', '#90be6d'];
+  const POSES = [['idle', 'ยืน'], ['walk', 'เดิน'], ['cheer', 'ดีใจ'], ['hold', 'ถือของ'], ['walk', 'เดิน']];
+  const W = 1080, H = 770;
+  const seg = new Intl.Segmenter('th', { granularity: 'grapheme' });
+  const initial = (n) => { const g = [...seg.segment(n)].map((s) => s.segment); return /^[เแโใไ]$/.test(g[0]) ? g[1] : g[0].toUpperCase(); };
+
+  const cards = Object.entries(Characters.STYLES).map(([key, st]) => {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `<canvas width="${W}" height="${H}"></canvas><div class="info"><h2><span>${key}</span>${st.name}</h2><p>${INFO[key]}</p></div>`;
+    document.getElementById('grid').append(el);
+    const showcase = POSES.map((p, i) => ({ look: Characters.makeLook(key, 101 + i * 37), pose: p[0], label: p[1], x: 120 + i * 210 }));
+    const crowd = NAMES.map((n, i) => ({ look: Characters.makeLook(key, 900 + i * 53), name: n, color: COLORS[i % COLORS.length], x: 60 + (i % 7) * 135 + (i >= 7 ? 90 : 0), y: i < 7 ? 640 : 730, pose: i % 4 === 1 ? 'walk' : i % 5 === 3 ? 'cheer' : 'idle', ph: i }));
+    return { key, ctx: el.querySelector('canvas').getContext('2d'), showcase, crowd };
+  });
+
+  function bg(ctx, t) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#1d1238'); g.addColorStop(0.38, '#3c1f48'); g.addColorStop(0.39, '#3a2a3e'); g.addColorStop(1, '#1b1422');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 24; i++) {
+      const x = 20 + i * 45, y = 26 + Math.sin(i / 23 * Math.PI) * 30;
+      const a = 0.5 + 0.5 * Math.sin(t * 2 + i * 1.7);
+      ctx.fillStyle = `rgba(255,209,102,${0.12 * a})`; ctx.beginPath(); ctx.arc(x, y, 16, 0, 7); ctx.fill();
+      ctx.fillStyle = ['#ffd166', '#ff8fab', '#80ffdb'][i % 3]; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(0, 418, W, 2);
+    ctx.font = '400 22px Kanit, Tahoma'; ctx.fillStyle = 'rgba(236,230,255,0.55)'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText('↓ ขนาดจริงในฉาก', W - 20, 445);
+  }
+
+  function badge(ctx, x, y, s, color, letter) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, 0, 22, 0, 7); ctx.fill();
+    ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.font = '800 24px Kanit, Tahoma'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(letter, 0, 2);
+    ctx.restore();
+  }
+
+  function frame(ms) {
+    const t = ms / 1000;
+    for (const c of cards) {
+      const ctx = c.ctx;
+      bg(ctx, t);
+      for (const p of c.showcase) {
+        const j = p.pose === 'cheer' ? Math.abs(Math.sin(t * 9)) * 22 : 0;
+        ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(p.x, 372, 40, 12, 0, 0, 7); ctx.fill();
+        const r = Characters.draw(ctx, c.key, p.look, p.x, 370 - j, 1.9, { pose: p.pose, t: t + p.x });
+        if (p.pose === 'hold') { ctx.font = '40px "Segoe UI Emoji","Apple Color Emoji",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🍢', r.hand[0] + 4, r.hand[1] - 14); }
+        ctx.font = '400 22px Kanit, Tahoma'; ctx.fillStyle = 'rgba(236,230,255,0.75)'; ctx.textAlign = 'center';
+        ctx.fillText(p.label, p.x, 400);
+      }
+      for (const p of c.crowd) {
+        const j = p.pose === 'cheer' ? Math.abs(Math.sin(t * 9 + p.ph)) * 14 : 0;
+        ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 20, 7, 0, 0, 7); ctx.fill();
+        const r = Characters.draw(ctx, c.key, p.look, p.x, p.y - j, 1, { pose: p.pose, t: t + p.ph * 3 });
+        badge(ctx, p.x, r.top - 26, 1, p.color, initial(p.name));
+        ctx.font = '400 19px Kanit, Tahoma'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(20,10,30,0.85)'; ctx.lineJoin = 'round';
+        ctx.strokeText(p.name, p.x, p.y + 17); ctx.fillStyle = '#fff'; ctx.fillText(p.name, p.x, p.y + 17);
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  document.fonts.ready.then(() => requestAnimationFrame(frame));
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตัวอย่างธีม</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#14121f; --panel:#1f1c30; --line:#34304d; --text:#f1eefc; --muted:#a39fbd; --accent:#ffb84d; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 Kanit, Tahoma, sans-serif; }
+  main { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:20px; max-width:1240px; margin:0 auto; padding:20px 16px; align-items:start; }
+  @media (max-width: 860px) { main { grid-template-columns:1fr; } .stage { order:-1; } }
+  h1 { margin:0 0 2px; font-size:24px; }
+  .sub { margin:0 0 16px; color:var(--muted); }
+  h2 { font-size:15px; color:var(--accent); margin:18px 0 8px; font-weight:600; }
+  .themes { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:8px; }
+  .opt { font:inherit; text-align:left; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:9px 12px; cursor:pointer; }
+  .opt:hover { border-color:var(--accent); }
+  .opt[aria-pressed="true"] { border-color:var(--accent); background:#2e2640; box-shadow:0 0 0 1px var(--accent) inset; }
+  .opt b { display:block; font-weight:600; }
+  .opt small { color:var(--muted); font-size:13px; }
+  .styles { display:flex; flex-wrap:wrap; gap:8px; }
+  .styles .opt { padding:8px 14px; }
+  .stage { position:sticky; top:16px; }
+  canvas { display:block; height:min(86vh, 1100px); max-width:100%; aspect-ratio:9/16; border-radius:14px; border:1px solid var(--line); background:#000; }
+  @media (max-width: 860px) { canvas { width:100%; height:auto; } .stage { position:static; } }
+  .note { color:var(--muted); font-size:13px; margin-top:8px; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>ตัวอย่างธีม</h1>
+    <p class="sub">เลือกธีมและแบบตัวละคร ฉากด้านขวาเล่นด้วยผู้ชมจำลอง ภาพทั้งหมดเป็นภาพร่างที่วาดด้วยโค้ด</p>
+    <h2>ธีม</h2>
+    <div class="themes" id="themes" role="group" aria-label="ธีม"></div>
+    <h2>แบบตัวละคร</h2>
+    <div class="styles" id="styles" role="group" aria-label="แบบตัวละคร"></div>
+    <div id="formWrap">
+      <h2>จัดตำแหน่งบนเวที (โครโรกราฟ)</h2>
+      <div class="styles" id="formations" role="group" aria-label="จัดตำแหน่งบนเวที"></div>
+    </div>
+    <p class="note">ลิงก์ของหน้านี้จำธีมกับแบบตัวละครที่เลือกไว้ ส่งต่อให้คนอื่นดูได้</p>
+  </div>
+  <div class="stage"><canvas id="c" width="1080" height="1920"></canvas></div>
+</main>
+<script src="/scene/characters.js"></script>
+<script src="/scene/themes.js"></script>
+</body>
+</html>

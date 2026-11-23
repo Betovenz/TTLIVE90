@@ -1,0 +1,12 @@
+{
+  "defaultTheme": "kpop",
+  "characterStyles": { "A": "ชิบิการ์ตูน", "C": "สติกเกอร์โมจิ", "D": "สัตว์มาสคอต", "E": "คนสไตล์เคป็อบ" },
+  "characterStyle": "E",
+  "timing": { "idle": 90, "battle": 300, "result": 20, "doubleLast": 30 },
+  "pointsPerCoin": 10,
+  "likesPerPoint": 100,
+  "hypeGoal": 500,
+  "hypePerCoin": 5,
+  "effects": { "stageSec": 30, "stageSlots": 3, "boostSec": 20, "crownMin": 10, "bigSignSec": 15 },
+  "limits": { "maxOnScreen": 60, "idleSec": 180, "idleGiftedSec": 600, "chatCooldownMs": 2000, "actCooldownMs": 5000 }
+}

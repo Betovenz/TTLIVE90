@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เลือกแถบของขวัญ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#14121f; --panel:#1f1c30; --line:#34304d; --text:#f1eefc; --muted:#a39fbd; --accent:#ffb84d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 Kanit, Tahoma, sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:24px 16px 40px; }
+  h1 { margin:0 0 4px; font-size:26px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap:18px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .card canvas { display:block; width:100%; height:auto; background:#07040f; }
+  .info { padding:12px 16px 16px; }
+  .info h2 { margin:0 0 4px; font-size:19px; }
+  .info h2 span { display:inline-block; background:var(--accent); color:#1b1400; border-radius:8px; padding:0 9px; margin-right:8px; font-weight:800; }
+  .info p { margin:0; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>เลือกแถบของขวัญด้านล่าง</h1>
+  <p class="sub">แต่ละแบบแสดงส่วนล่างของฉาก K-POP ขนาดจริง (กว้าง 1080) มิเตอร์แฟนแชนท์ขยับให้ดู เลือกแบบแล้วบอกหมายเลขได้เลย</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+(() => {
+  const W = 1080, H = 620, TOP = 325; // canvas shows scene y 1300–1920; the bar area starts at y 1625
+  const FONT = 'Kanit, Tahoma, sans-serif';
+  const TIERS = [
+    { min: 1, label: 'ชูแท่งไฟ', icon: '✨', desc: 'ตัวละครคุณชูแท่งไฟ มีหัวใจลอย', color: '#9fb4ff' },
+    { min: 5, label: 'ป้ายไฟชื่อตัวเอง', icon: '🪧', desc: 'ชื่อคุณขึ้นป้ายนีออนเหนือหัว', color: '#6ee7d8' },
+    { min: 10, label: 'ตะโกนชื่อ', icon: '📣', desc: 'กลางเวทีตะโกนขอบคุณชื่อคุณ', color: '#c4a1ff' },
+    { min: 30, label: 'แฟนแคม', icon: '🎥', desc: 'ตัวคุณขึ้นจอยักษ์ 8 วินาที', color: '#ff7ac6' },
+    { min: 100, label: 'บูสต์แต้ม ×2', icon: '⚡', desc: 'แต้มคุณ ×2 นาน 20 วินาที + มงกุฎ', color: '#ffb84d' },
+    { min: 299, label: 'ไลท์โชว์ทั้งฮอลล์', icon: '🎆', desc: 'พลุทั้งฮอลล์ ชื่อขึ้นป้ายใหญ่', color: '#ffd166' },
+  ];
+  const TIP = 'ส่งของขวัญเก็บแต้ม · ติด Top ได้ขึ้นเวที ที่ 1 ได้เป็นเซ็นเตอร์';
+  const HYPE_NAME = 'แฟนแชนท์', GOAL = 500;
+  let t = 0;
+
+  // ---------- helpers ----------
+  function rr(c, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath(); c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+  function text(c, s, x, y, size, color, o = {}) {
+    c.font = `${o.weight || 600} ${size}px ${FONT}`;
+    c.textAlign = o.align || 'center'; c.textBaseline = 'middle';
+    if (o.stroke) { c.lineWidth = o.strokeW || 4; c.strokeStyle = o.stroke; c.lineJoin = 'round'; c.strokeText(s, x, y); }
+    c.fillStyle = color; c.fillText(s, x, y);
+  }
+  function fit(c, s, size, maxW, weight = 600) {
+    c.font = `${weight} ${size}px ${FONT}`;
+    const w = c.measureText(s).width;
+    return w <= maxW ? size : Math.floor(size * maxW / w);
+  }
+  const emojiCache = new Map();
+  function emoji(c, e, x, y, size) {
+    let img = emojiCache.get(e);
+    if (!img) {
+      img = new Image();
+      const code = [...e].map((ch) => ch.codePointAt(0).toString(16)).filter((h) => h !== 'fe0f').join('-');
+      img.src = `https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/${code}.png`;
+      emojiCache.set(e, img);
+    }
+    if (img.complete && img.naturalWidth) c.drawImage(img, x - size / 2, y - size / 2, size, size);
+    else { c.font = `${size}px "Segoe UI Emoji",sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(e, x, y); }
+  }
+  function coin(c, x, y, r) {
+    c.fillStyle = '#e09b00'; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    c.fillStyle = '#ffd166'; c.beginPath(); c.arc(x, y, r * 0.72, 0, 7); c.fill();
+  }
+  // Coin + number drawn as one group, so 3-digit prices never run into the coin.
+  function coinNum(c, x, y, num, size, align = 'center', color = '#ffd166') {
+    const r = Math.round(size * 0.42), s = String(num);
+    c.font = `800 ${size}px ${FONT}`;
+    const total = r * 2 + 6 + c.measureText(s).width;
+    const start = align === 'right' ? x - total : align === 'left' ? x : x - total / 2;
+    coin(c, start + r, y, r);
+    text(c, s, start + r * 2 + 6, y + 1, size, color, { align: 'left', weight: 800 });
+  }
+  function glow(c, x, y, r, color, a) {
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, hexA(color, a)); g.addColorStop(1, hexA(color, 0));
+    c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+  function heart(c, x, y, s, color) {
+    c.save(); c.translate(x, y); c.scale(s / 32, s / 32);
+    c.beginPath(); c.moveTo(0, 12); c.bezierCurveTo(-28, -8, -14, -30, 0, -15); c.bezierCurveTo(14, -30, 28, -8, 0, 12);
+    c.fillStyle = color; c.fill(); c.restore();
+  }
+  const hype = () => 120 + ((t * 30) % 380);
+
+  // Background: the lower part of the K-pop arena (floor, lightsticks) so each bar is seen in context.
+  const DOTS = Array.from({ length: 70 }, (_, i) => ({ x: (i * 97) % W, y: 20 + ((i * 53) % 280), c: ['#ff5fb7', '#43f0c8', '#a77bff', '#ffc93d'][i % 4] }));
+  function floor(c) {
+    const g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#1c1138'); g.addColorStop(1, '#060310');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.strokeStyle = 'rgba(200,175,255,0.08)'; c.lineWidth = 2;
+    for (let k = -4; k <= 4; k++) { c.beginPath(); c.moveTo(W / 2 + k * 200, 0); c.lineTo(W / 2 + k * 260, TOP); c.stroke(); }
+    for (const d of DOTS) glow(c, d.x + Math.sin(t * 3 + d.x) * 4, d.y, 14, d.c, 0.45 + 0.3 * Math.sin(t * 4 + d.y));
+    text(c, '↑ ฉาก K-POP ด้านบน', 20, 24, 20, 'rgba(255,255,255,0.35)', { align: 'left', weight: 400 });
+  }
+  function bottomShade(c, from = TOP - 20) {
+    const g = c.createLinearGradient(0, from, 0, H);
+    g.addColorStop(0, 'rgba(12,8,24,0)'); g.addColorStop(0.15, '#120c22'); g.addColorStop(1, '#0a0716');
+    c.fillStyle = g; c.fillRect(0, from, W, H - from);
+  }
+
+  // ---------- 1. Concert tickets ----------
+  function v1(c) {
+    bottomShade(c);
+    // hype: a lightstick lying down
+    const y = TOP + 34, x0 = 40, x1 = W - 40, h = hype(), p = h / GOAL;
+    text(c, HYPE_NAME, x0, y - 8, 24, '#ff8fb3', { align: 'left' });
+    text(c, `${Math.round(h)} / ${GOAL}`, x1, y - 8, 22, '#ffd0de', { align: 'right', weight: 400 });
+    rr(c, x0, y + 12, 70, 24, 12); c.fillStyle = '#2a2140'; c.fill();
+    c.fillStyle = '#ff5fb7'; c.beginPath(); c.arc(x0 + 50, y + 24, 6, 0, 7); c.fill();
+    const tx = x0 + 74, tw = x1 - tx;
+    rr(c, tx, y + 8, tw, 32, 16); c.fillStyle = 'rgba(255,255,255,0.08)'; c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.25)'; c.lineWidth = 2; c.stroke();
+    const g = c.createLinearGradient(tx, 0, tx + tw, 0); g.addColorStop(0, '#ff5fb7'); g.addColorStop(1, '#ffd166');
+    rr(c, tx + 3, y + 11, Math.max(26, (tw - 6) * p), 26, 13); c.fillStyle = g; c.fill();
+    glow(c, tx + (tw - 6) * p, y + 24, 40, '#ffd166', 0.6);
+    // tickets
+    const n = TIERS.length, gap = 12, tw2 = (W - 40 - gap * (n - 1)) / n, th = 150, ty = TOP + 92;
+    TIERS.forEach((tr, i) => {
+      const x = 20 + i * (tw2 + gap);
+      c.save();
+      rr(c, x, ty, tw2, th, 14);
+      c.beginPath(); // ticket outline with notches at the perforation
+      const py = ty + 66;
+      c.moveTo(x + 14, ty); c.lineTo(x + tw2 - 14, ty); c.arcTo(x + tw2, ty, x + tw2, ty + 14, 14);
+      c.lineTo(x + tw2, py - 10); c.arc(x + tw2, py, 10, -Math.PI / 2, Math.PI / 2, true);
+      c.lineTo(x + tw2, ty + th - 14); c.arcTo(x + tw2, ty + th, x + tw2 - 14, ty + th, 14);
+      c.lineTo(x + 14, ty + th); c.arcTo(x, ty + th, x, ty + th - 14, 14);
+      c.lineTo(x, py + 10); c.arc(x, py, 10, Math.PI / 2, -Math.PI / 2, true);
+      c.lineTo(x, ty + 14); c.arcTo(x, ty, x + 14, ty, 14); c.closePath();
+      const tg = c.createLinearGradient(x, ty, x + tw2, ty + th);
+      tg.addColorStop(0, hexA(tr.color, 0.32)); tg.addColorStop(1, 'rgba(30,18,58,0.95)');
+      c.fillStyle = tg; c.fill();
+      c.lineWidth = 2; c.strokeStyle = hexA(tr.color, 0.8); c.stroke();
+      c.clip();
+      if (i === n - 1) { // holographic shimmer on the top ticket
+        const sx = x - 80 + ((t * 160) % (tw2 + 160));
+        const sg = c.createLinearGradient(sx, 0, sx + 60, 0);
+        sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.5, 'rgba(255,255,255,0.35)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = sg; c.fillRect(x, ty, tw2, th);
+      }
+      c.restore();
+      c.setLineDash([6, 6]); c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(x + 14, py); c.lineTo(x + tw2 - 14, py); c.stroke(); c.setLineDash([]);
+      emoji(c, tr.icon, x + 30, ty + 34, 34);
+      coinNum(c, x + tw2 - 14, ty + 34, tr.min, 28, 'right');
+      const fs = fit(c, tr.label, 21, tw2 - 16, 600);
+      text(c, tr.label, x + tw2 / 2, ty + 108, fs, '#fff');
+      text(c, 'ADMIT ONE', x + tw2 / 2, ty + 136, 13, hexA(tr.color, 0.9), { weight: 600 });
+    });
+    text(c, TIP, W / 2, H - 22, 22, 'rgba(236,230,255,0.75)', { weight: 400 });
+  }
+
+  // ---------- 2. Level-up bars ----------
+  function v2(c) {
+    bottomShade(c, TOP - 60);
+    const h = hype(), p = h / GOAL;
+    // hype: a track of hearts that fill up
+    const hy = TOP - 18;
+    text(c, HYPE_NAME, 40, hy, 22, '#ff8fb3', { align: 'left' });
+    for (let k = 0; k < 20; k++) heart(c, 190 + k * 42, hy + 1, 26, k / 20 < p ? '#ff4d8d' : 'rgba(255,255,255,0.15)');
+    text(c, `${Math.round(p * 100)}%`, W - 40, hy, 22, '#ffd0de', { align: 'right', weight: 600 });
+    // bars grow with the tier; a light wave runs through them
+    const n = TIERS.length, gap = 18, bw = (W - 80 - gap * (n - 1)) / n, base = TOP + 200;
+    TIERS.forEach((tr, i) => {
+      const x = 40 + i * (bw + gap), bh = 62 + i * 18, y = base - bh;
+      const wave = Math.max(0, Math.sin(t * 3 - i * 0.7));
+      glow(c, x + bw / 2, base - 10, bw, tr.color, 0.12 + 0.25 * wave);
+      const g = c.createLinearGradient(0, y, 0, base);
+      g.addColorStop(0, hexA(tr.color, 0.95)); g.addColorStop(1, hexA(tr.color, 0.25));
+      rr(c, x, y, bw, bh, 16); c.fillStyle = g; c.fill();
+      c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,0.35)'; c.stroke();
+      emoji(c, tr.icon, x + bw / 2, y - 30 - wave * 8, 44);
+      coinNum(c, x + bw / 2, y + 30, tr.min, 28, 'center', '#1a0f2e');
+      const fs = fit(c, tr.label, 20, bw + 10, 600);
+      text(c, tr.label, x + bw / 2, base + 26, fs, '#fff');
+    });
+    // arrow under the bars: bigger gift = bigger effect
+    c.strokeStyle = 'rgba(255,209,102,0.5)'; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(60, base + 54); c.lineTo(W - 60, base + 54); c.lineTo(W - 76, base + 46); c.moveTo(W - 60, base + 54); c.lineTo(W - 76, base + 62); c.stroke();
+    text(c, 'ยิ่งส่งมาก เอฟเฟกต์ยิ่งใหญ่', W / 2, base + 54, 18, '#ffd166', { weight: 600, stroke: '#120c22', strokeW: 10 });
+    text(c, TIP, W / 2, H - 22, 22, 'rgba(236,230,255,0.75)', { weight: 400 });
+  }
+
+  // ---------- 3. Gauge + glass cards ----------
+  function v3(c) {
+    bottomShade(c);
+    const h = hype(), p = h / GOAL;
+    // round gauge on the left
+    const gx = 120, gy = TOP + 120, r = 82;
+    c.lineWidth = 16; c.lineCap = 'round';
+    c.strokeStyle = 'rgba(255,255,255,0.1)'; c.beginPath(); c.arc(gx, gy, r, Math.PI * 0.75, Math.PI * 2.25); c.stroke();
+    const g = c.createLinearGradient(gx - r, 0, gx + r, 0); g.addColorStop(0, '#ff5fb7'); g.addColorStop(1, '#ffd166');
+    c.strokeStyle = g; c.beginPath(); c.arc(gx, gy, r, Math.PI * 0.75, Math.PI * (0.75 + 1.5 * p)); c.stroke();
+    c.lineCap = 'butt';
+    heart(c, gx, gy - 18, 34, '#ff4d8d');
+    text(c, `${Math.round(p * 100)}%`, gx, gy + 18, 34, '#fff', { weight: 800 });
+    text(c, HYPE_NAME, gx, gy + 70, 20, '#ff8fb3');
+    // 2 × 3 glass cards
+    const cx0 = 240, cols = 3, gap = 12, cw = (W - cx0 - 20 - gap * (cols - 1)) / cols, ch = 100;
+    TIERS.forEach((tr, i) => {
+      const col = i % cols, row = Math.floor(i / cols);
+      const x = cx0 + col * (cw + gap), y = TOP + 18 + row * (ch + gap);
+      rr(c, x, y, cw, ch, 18);
+      c.fillStyle = 'rgba(255,255,255,0.07)'; c.fill();
+      const bg = c.createLinearGradient(x, y, x + cw, y + ch); bg.addColorStop(0, hexA(tr.color, 0.9)); bg.addColorStop(1, 'rgba(255,255,255,0.15)');
+      c.lineWidth = 2; c.strokeStyle = bg; c.stroke();
+      glow(c, x + 46, y + ch / 2, 50, tr.color, 0.35);
+      emoji(c, tr.icon, x + 46, y + ch / 2, 50);
+      coin(c, x + 98, y + 32, 12);
+      text(c, String(tr.min), x + 116, y + 33, 30, '#ffd166', { align: 'left', weight: 800 });
+      const fs = fit(c, tr.label, 22, cw - 100, 600);
+      text(c, tr.label, x + 88, y + 72, fs, '#fff', { align: 'left' });
+    });
+    text(c, TIP, W / 2, H - 22, 22, 'rgba(236,230,255,0.75)', { weight: 400 });
+  }
+
+  // ---------- 4. Slim ribbon (leaves more room for the scene) ----------
+  function v4(c) {
+    bottomShade(c, TOP + 60);
+    const h = hype(), p = h / GOAL;
+    const y0 = TOP + 110;
+    // thin hype line with a glowing head
+    c.fillStyle = 'rgba(255,255,255,0.1)'; c.fillRect(40, y0, W - 80, 6);
+    const g = c.createLinearGradient(40, 0, W - 40, 0); g.addColorStop(0, '#ff5fb7'); g.addColorStop(1, '#ffd166');
+    c.fillStyle = g; c.fillRect(40, y0, (W - 80) * p, 6);
+    glow(c, 40 + (W - 80) * p, y0 + 3, 30, '#ffd166', 0.9);
+    heart(c, 40 + (W - 80) * p, y0 + 3, 20, '#ff4d8d');
+    text(c, `${HYPE_NAME} ${Math.round(h)}/${GOAL}`, W - 40, y0 - 18, 18, '#ffd0de', { align: 'right', weight: 400 });
+    // one pill with 6 segments
+    const py = y0 + 26, ph = 76, px = 20, pw = W - 40, sw = pw / TIERS.length;
+    rr(c, px, py, pw, ph, ph / 2);
+    c.fillStyle = 'rgba(30,18,58,0.92)'; c.fill();
+    c.lineWidth = 2; c.strokeStyle = 'rgba(255,209,102,0.55)'; c.stroke();
+    TIERS.forEach((tr, i) => {
+      const x = px + i * sw;
+      if (i) { c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(x, py + 16, 2, ph - 32); }
+      emoji(c, tr.icon, x + 46, py + ph / 2, 38);
+      coin(c, x + 84, py + ph / 2, 11);
+      text(c, String(tr.min), x + 100, py + ph / 2 + 1, 28, '#ffd166', { align: 'left', weight: 800 });
+    });
+    // labels scroll as a ticker under the pill
+    const line = TIERS.map((tr) => `${tr.min} เหรียญ = ${tr.label}`).join('     ✦     ') + '     ✦     ' + TIP + '     ✦     ';
+    c.save(); c.beginPath(); c.rect(20, py + ph + 10, W - 40, 40); c.clip();
+    c.font = `400 22px ${FONT}`;
+    const lw = c.measureText(line).width, off = (t * 90) % lw;
+    text(c, line, 20 - off, py + ph + 30, 22, 'rgba(236,230,255,0.85)', { align: 'left', weight: 400 });
+    text(c, line, 20 - off + lw, py + ph + 30, 22, 'rgba(236,230,255,0.85)', { align: 'left', weight: 400 });
+    c.restore();
+  }
+
+  // ---------- 5. Spotlight on one tier at a time ----------
+  function v5(c) {
+    bottomShade(c);
+    const cur = Math.floor(t / 2.8) % TIERS.length, tr = TIERS[cur];
+    const age = (t % 2.8) / 2.8;
+    // featured card
+    const fx = 20, fy = TOP + 6, fw = 620, fh = 222;
+    rr(c, fx, fy, fw, fh, 24);
+    const bg = c.createLinearGradient(fx, fy, fx + fw, fy + fh); bg.addColorStop(0, hexA(tr.color, 0.35)); bg.addColorStop(1, 'rgba(20,10,40,0.95)');
+    c.fillStyle = bg; c.fill();
+    c.lineWidth = 3; c.strokeStyle = hexA(tr.color, 0.9); c.stroke();
+    glow(c, fx + 120, fy + fh / 2, 140, tr.color, 0.45);
+    const pop = age < 0.12 ? 0.7 + age / 0.12 * 0.3 : 1;
+    emoji(c, tr.icon, fx + 120, fy + fh / 2 - 4, 120 * pop);
+    coin(c, fx + 250, fy + 62, 18);
+    text(c, `${tr.min} เหรียญ`, fx + 278, fy + 56, 42, '#ffd166', { align: 'left', weight: 800 });
+    const fs = fit(c, tr.label, 44, fw - 260, 800);
+    text(c, tr.label, fx + 240, fy + 112, fs, '#fff', { align: 'left', weight: 800 });
+    const ds = fit(c, tr.desc, 23, fw - 260, 400);
+    text(c, tr.desc, fx + 240, fy + 160, ds, 'rgba(236,230,255,0.85)', { align: 'left', weight: 400 });
+    // progress dots for the rotation
+    TIERS.forEach((_, i) => { c.fillStyle = i === cur ? '#ffd166' : 'rgba(255,255,255,0.25)'; c.beginPath(); c.arc(fx + 250 + i * 22, fy + fh - 24, 6, 0, 7); c.fill(); });
+    // list on the right, current one highlighted
+    const lx = 656, lw = W - lx - 20, rh = 35;
+    TIERS.forEach((tt, i) => {
+      const y = fy + i * (rh + 2);
+      if (i === cur) { rr(c, lx, y, lw, rh, 12); c.fillStyle = hexA(tt.color, 0.3); c.fill(); }
+      emoji(c, tt.icon, lx + 24, y + rh / 2, 26);
+      text(c, String(tt.min), lx + 82, y + rh / 2 + 1, 22, '#ffd166', { align: 'right', weight: 800 });
+      const ls = fit(c, tt.label, 20, lw - 104, 400);
+      text(c, tt.label, lx + 96, y + rh / 2 + 1, ls, i === cur ? '#fff' : 'rgba(236,230,255,0.7)', { align: 'left', weight: i === cur ? 600 : 400 });
+    });
+    // hype bar below everything
+    const h = hype(), p = h / GOAL, by = fy + fh + 14;
+    text(c, HYPE_NAME, 40, by + 10, 20, '#ff8fb3', { align: 'left' });
+    rr(c, 150, by + 2, W - 300, 16, 8); c.fillStyle = 'rgba(255,255,255,0.1)'; c.fill();
+    const hg = c.createLinearGradient(150, 0, W - 150, 0); hg.addColorStop(0, '#ff5fb7'); hg.addColorStop(1, '#ffd166');
+    rr(c, 150, by + 2, Math.max(16, (W - 300) * p), 16, 8); c.fillStyle = hg; c.fill();
+    text(c, `${Math.round(h)} / ${GOAL}`, W - 40, by + 10, 20, '#ffd0de', { align: 'right', weight: 400 });
+    text(c, TIP, W / 2, H - 18, 20, 'rgba(236,230,255,0.7)', { weight: 400 });
+  }
+
+  const VARIANTS = [
+    [v1, 'บัตรคอนเสิร์ต', 'ของขวัญแต่ละขั้นเป็นบัตรคอนเสิร์ตมีรอยปรุ ขั้นสูงสุดมีแสงโฮโลแกรมวิ่ง มิเตอร์เป็นแท่งไฟวางนอน เข้าธีมคอนเสิร์ตที่สุด'],
+    [v2, 'บันไดเลเวลอัป', 'แท่งสูงขึ้นตามราคา มีคลื่นแสงวิ่ง ไอคอนเด้งบนหัวแท่ง เห็นชัดว่ายิ่งส่งมากยิ่งได้เอฟเฟกต์ใหญ่ มิเตอร์เป็นแถวหัวใจ'],
+    [v3, 'เกจกลม + การ์ดกระจก', 'มิเตอร์เป็นวงกลมด้านซ้าย การ์ด 2 แถว ไอคอนใหญ่ อ่านง่าย ดูเป็นแอปทันสมัย'],
+    [v4, 'ริบบอนบาง', 'กินพื้นที่น้อยที่สุด เห็นฉากและคนดูมากขึ้น ชื่อของขวัญวิ่งเป็นตัววิ่งด้านล่าง เหมาะถ้าอยากให้ฉากเด่น'],
+    [v5, 'สปอตไลต์ทีละขั้น', 'การ์ดใหญ่สลับโชว์ทีละขั้นทุก 3 วินาที มีคำอธิบายว่าได้อะไร คนดูใหม่เข้าใจทันที ด้านขวามีรายการครบทุกขั้น'],
+  ];
+  const cards = VARIANTS.map(([fn, name, desc], i) => {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `<canvas width="${W}" height="${H}"></canvas><div class="info"><h2><span>${i + 1}</span>${name}</h2><p>${desc}</p></div>`;
+    document.getElementById('grid').append(el);
+    return { fn, c: el.querySelector('canvas').getContext('2d') };
+  });
+  let last = performance.now();
+  function frame(now) {
+    t += Math.min(0.07, (now - last) / 1000); last = now;
+    for (const k of cards) { floor(k.c); k.fn(k.c); }
+    requestAnimationFrame(frame);
+  }
+  document.fonts.ready.then(() => requestAnimationFrame(frame));
+})();
+</script>
+</body>
+</html>
