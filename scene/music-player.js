@@ -19,7 +19,7 @@
       if (!tr) { audio.pause(); return; }
       if (st.seq !== seq) {
         seq = st.seq;
-        audio.src = `/music/${encodeURIComponent(tr.file)}`;
+        audio.src = tr.src || `/music/${encodeURIComponent(tr.file)}`;
       }
       if (st.playing) {
         if (window.SceneAudio) window.SceneAudio.attachElement(audio);

@@ -12,7 +12,7 @@
   const L = { stallTop: 600, counterY: 900, groundTop: 1000, groundBot: 1645, stage: { x: 540, y: 1150, rx: 175, ry: 44 } };
   // Character style (A/C/D) comes from the server and can change live. C is drawn a bit
   // larger because its body is shorter than the others.
-  const STYLE_SCALE = { A: 1, B: 1, C: 1.15, D: 1, E: 0.96 };
+  const STYLE_SCALE = { A: 1, B: 1, C: 1.15, D: 1, E: 0.96, F: 0.98 };
   let charStyle = 'C';
   function hashId(str) {
     let h = 2166136261;
@@ -385,12 +385,24 @@
     constructor(p) {
       Object.assign(this, p);
       const left = Math.random() < 0.5;
-      this.x = left ? -50 : W + 50;
-      this.y = rand(1250, 1600);
+      if (theme && theme.id === 'loy-krathong') {
+        this.x = rand(230, W - 230);
+        this.y = 1650;
+      } else {
+        this.x = left ? -50 : W + 50;
+        this.y = rand(1250, 1600);
+      }
       this.tx = this.x; this.ty = this.y;
       this.next = 0; this.walk = rand(0, 6); this.facing = 1; this.moving = false;
       this.phaseOff = Math.floor(rand(0, 12));
       this.slot = -1; this.say = null; this.hold = null; this.jumpUntil = 0; this.leaving = false;
+      this.kneelUntil = 0; this.floatTask = null;
+    }
+    goFloatKrathong(onArrive) {
+      const targetX = clamp(this.x < 190 || this.x > W - 190 ? rand(210, W - 210) : this.x, 190, W - 190);
+      this.floatTask = { x: targetX, y: 1292, onArrive };
+      this.tx = targetX; this.ty = 1292;
+      this.next = t + 14;
     }
     pickTarget() {
       if (visual) {
@@ -399,13 +411,21 @@
         if (this.slot >= 0) {
           this.tx = 540 + (this.slot - (this.stageCount - 1) / 2) * 120;
           this.ty = y0 + 40;
-        } else if (this.shop !== null && this.shop !== undefined) {
+        } else if (this.shop !== null && this.shop !== undefined && !visual.roam) {
           const spread = theme.shops.length === 4 ? stallW / 2 - 20 : 180;
           this.tx = clamp(teamX(this.shop) + rand(-spread, spread), 50, W - 50);
           this.ty = rand(y0 + 90, y1);
         } else {
-          this.tx = rand(60, W - 60);
-          this.ty = rand(y0 + 90, y1);
+          if (theme && theme.id === 'loy-krathong' && Math.random() < 0.3) {
+            const spots = [[90, 1444], [90, 1618], [W - 90, 1444], [W - 90, 1618]];
+            const [sx, sy] = spots[Math.floor(rand(0, spots.length))];
+            this.tx = sx + rand(-28, 28);
+            this.ty = sy;
+          } else {
+            const pad = theme && theme.id === 'loy-krathong' ? 195 : 60;
+            this.tx = rand(pad, W - pad);
+            this.ty = rand(y0 + 90, y1);
+          }
         }
         return;
       }
@@ -428,18 +448,31 @@
       this.tx = x; this.ty = y;
     }
     update(dt) {
-      if (!this.leaving && t >= this.next) {
+      if (this.floatTask) {
+        this.tx = this.floatTask.x; this.ty = this.floatTask.y;
+      } else if (this.kneelUntil > t) {
+        // Stay seated at the water's edge for 5 seconds while releasing the krathong
+      } else if (!this.leaving && t >= this.next) {
         this.pickTarget();
         this.next = t + (this.slot >= 0 ? 9999 : rand(3, 9));
       }
       const dx = this.tx - this.x, dy = this.ty - this.y, d = Math.hypot(dx, dy);
-      const speed = this.slot >= 0 || this.leaving ? 240 : 75;
+      const speed = this.slot >= 0 || this.leaving ? 240 : this.floatTask ? 175 : 75;
       if (d > 3) {
         const m = Math.min(d, speed * dt);
         this.x += (dx / d) * m; this.y += (dy / d) * m;
         this.moving = true; this.walk += dt * 11;
         if (Math.abs(dx) > 2) this.facing = dx > 0 ? 1 : -1;
-      } else this.moving = false;
+      } else {
+        this.moving = false;
+        if (this.floatTask) {
+          const cb = this.floatTask.onArrive;
+          this.floatTask = null;
+          this.kneelUntil = t + 5;
+          this.next = t + 5.2;
+          if (cb) cb(this.x);
+        }
+      }
       return !(this.leaving && (this.x < -45 || this.x > W + 45));
     }
     get jumping() {
@@ -451,22 +484,25 @@
     }
     draw() {
       const s = this.scale;
-      const j = this.jumping ? Math.abs(Math.sin(t * 9 + this.walk)) * 16 * s : 0;
+      const kneeling = this.kneelUntil > t && !this.moving;
+      const j = !kneeling && this.jumping ? Math.abs(Math.sin(t * 9 + this.walk)) * 16 * s : 0;
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.beginPath(); ctx.ellipse(this.x, this.y, 20 * s, 7 * s, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(this.x, this.y, (kneeling ? 24 : 20) * s, 7 * s, 0, 0, Math.PI * 2); ctx.fill();
       const holding = this.hold && this.hold.until > t;
-      const pose = holding ? 'hold' : this.jumping ? 'cheer' : this.moving ? 'walk' : 'idle';
+      const pose = kneeling || holding ? 'hold' : this.jumping ? 'cheer' : this.moving ? 'walk' : 'idle';
       const f = this.frameFor(pose);
       const q = (s * STYLE_SCALE[charStyle]) / f.rs;
-      const fy = this.y - j;
+      const fy = this.y - j + (kneeling ? 8 * s : 0);
+      const sy = kneeling ? 0.78 : 1;
       ctx.save();
       ctx.translate(this.x, fy);
-      if (this.facing < 0) ctx.scale(-1, 1);
+      ctx.scale(this.facing < 0 ? -1 : 1, sy);
       ctx.drawImage(f.c, -f.ox * q, -f.oy * q, f.c.width * q, f.c.height * q);
       ctx.restore();
-      const r = { top: fy + f.top * q, hand: [this.x + f.hand[0] * q * this.facing, fy + f.hand[1] * q] };
-      // Theme props, e.g. K-pop lightsticks in the color of the viewer's group.
-      if (visual && visual.crowdProp) visual.crowdProp({ id: this.shop ?? hashId(this.id) % 4 }, r, s);
+      const r = { top: fy + f.top * q * sy, hand: [this.x + f.hand[0] * q * this.facing, fy + f.hand[1] * q * sy] };
+      if (kneeling) emoji('🙏', this.x + 24 * s, r.top + 8 * s, 22 * s);
+      // Theme props, e.g. K-pop lightsticks or Loy Krathong festival hand props.
+      if (visual && visual.crowdProp) visual.crowdProp({ id: hashId(this.id), kneeling }, r, s);
       const hy = r.top - 26 * s;
       this.badgeY = hy;
       const sp = this.sprites();
@@ -678,6 +714,134 @@
     toast(f.pts ? `${f.name} +${fmt(f.pts)} แต้ม · ${label}` : `${f.name} ส่งของขวัญ ${f.coins} เหรียญ`, color);
   }
 
+  // tier: 0 = free (typed "ลอย"), 1..6 = gifts of 1 · 5 · 10 · 30 · 100 · 299 coins.
+  // The design set (A–D) is picked at random so the river shows all 4 styles mixed.
+  // x = null: float in from a random edge; otherwise start there (a viewer launching it from the plaza).
+  // Either way it floats across and leaves off the other edge; big ones float slower.
+  // y1: where it ends up (near the plaza = low, far bank = high); it drifts there as it crosses.
+  function spawnKrathong(name, tier = 0, x = null, y = rand(940, 1240), y1 = null) {
+    if (!kit) return;
+    if (!kit.live.krathongs) kit.live.krathongs = [];
+    const margin = tier >= 6 ? 230 : tier >= 5 ? 170 : 90;
+    const dir = x === null ? (Math.random() < 0.5 ? 1 : -1) : (x < W / 2 ? 1 : -1);
+    const x0 = x === null ? (dir > 0 ? -margin : W + margin) : x;
+    const x1 = dir > 0 ? W + margin : -margin;
+    const speed = tier >= 6 ? 30 : tier >= 5 ? 36 : rand(42, 58);
+    const k = {
+      x: x0, y,
+      tier,
+      set: 'ABCD'[Math.floor(Math.random() * 4)],
+      name: name || '',
+      drift: x1 - x0,
+      dy: (y1 === null ? clamp(y + rand(-90, 90), 935, 1245) : y1) - y,
+      start: t,
+      until: t + Math.abs(x1 - x0) / speed,
+    };
+    kit.live.krathongs.push(k);
+    if (kit.live.krathongs.length > 45) kit.live.krathongs.shift();
+    krAttach(k);
+    return k;
+  }
+
+  // ---------- krathongs kept for 24 h ----------
+  // The server keeps every krathong a real viewer released today (data/krathongs.json).
+  // A new one stays on screen for its first 5 minutes: each time it floats out of one side
+  // it floats straight back in. After that it comes and goes at random: it floats out, is
+  // away for a random while, then floats in again, until it is 24 hours old.
+  const KR_TTL = 24 * 60 * 60 * 1000;
+  const KR_FRESH_SEC = 5 * 60;   // new krathongs stay on screen this long
+  const KR_MAX_OLDER = 18;       // older ones on the river at the same time (new ones always fit)
+  const KR_AWAY = [20, 120];     // older ones are away this many seconds between visits
+  const krPool = new Map(); // id -> { rec, k (on the river now), shown, addedAt, freshUntil, backAt }
+  function krAdd(rec, fresh) {
+    if (!rec || Date.now() - rec.at > KR_TTL || krPool.has(rec.id)) return;
+    const ageSec = fresh ? 0 : (Date.now() - rec.at) / 1000;
+    krPool.set(rec.id, {
+      rec, k: null, shown: !fresh, addedAt: t,
+      freshUntil: t + Math.max(0, KR_FRESH_SEC - ageSec),
+      backAt: t + rand(0, KR_AWAY[1]),
+    });
+  }
+  // A krathong just released on screen (viewer walked to the water, or a gift) is the
+  // pool's newest matching one: link them so it is not shown twice.
+  function krAttach(k) {
+    if (k.pid) return;
+    let best = null;
+    for (const e of krPool.values()) if (!e.shown && e.rec.tier === k.tier && e.rec.name === k.name && (!best || e.rec.at > best.rec.at)) best = e;
+    if (!best) return;
+    best.shown = true; best.k = k; k.pid = best.rec.id; k.set = best.rec.set;
+  }
+  // Float one pool krathong in from a random edge; ahead > 0 starts it partway across.
+  function krSpawn(e, ahead = 0) {
+    const rec = e.rec;
+    e.shown = true;
+    const k = spawnKrathong(rec.name, rec.tier, null, rand(940, 1240));
+    if (!k) return;
+    k.pid = rec.id; k.set = rec.set;
+    if (ahead) { const d = (k.until - k.start) * ahead; k.start -= d; k.until -= d; }
+    e.k = k;
+  }
+  let krNext = 0;
+  function krTick() {
+    if (!kit || !theme || theme.id !== 'loy-krathong' || t < krNext) return;
+    krNext = t + 0.5;
+    const river = kit.live.krathongs || [];
+    const now = Date.now();
+    let older = 0;
+    for (const [id, e] of krPool) {
+      if (now - e.rec.at > KR_TTL) {
+        krPool.delete(id);
+        if (e.k) { const i = river.indexOf(e.k); if (i >= 0) river.splice(i, 1); }
+        continue;
+      }
+      // Floated out: a new one comes straight back; an older one is away for a while.
+      if (e.k && (t >= e.k.until || !river.includes(e.k))) {
+        e.k = null;
+        e.backAt = t < e.freshUntil ? t : t + rand(KR_AWAY[0], KR_AWAY[1]);
+      }
+      if (e.k && t >= e.freshUntil) older++;
+    }
+    for (const e of krPool.values()) {
+      if (e.k) continue;
+      // Released but never shown (e.g. the viewer's character was off screen): float it in.
+      if (!e.shown) { if (t - e.addedAt > 12) krSpawn(e); continue; }
+      if (t < e.freshUntil) { krSpawn(e); continue; }
+    }
+    // Older ones whose time away is over, in random order, while there is room.
+    const ready = [...krPool.values()].filter((e) => e.shown && !e.k && t >= e.freshUntil && t >= e.backAt);
+    while (older < KR_MAX_OLDER && ready.length) {
+      const e = ready.splice(Math.floor(Math.random() * ready.length), 1)[0];
+      krSpawn(e);
+      older++;
+    }
+  }
+  // Page opened / reloaded: take today's krathongs from the server; put some of them already
+  // partway across so the river is not empty, the rest come in later at random.
+  function krLoad(items, clear) {
+    krPool.clear();
+    // "Clear krathongs" on the control page: empty the river right away.
+    if (clear && kit && kit.live.krathongs) kit.live.krathongs.length = 0;
+    for (const rec of items || []) krAdd(rec, false);
+    if (!kit || !theme || theme.id !== 'loy-krathong') return;
+    const all = [...krPool.values()];
+    const fresh = all.filter((e) => t < e.freshUntil);
+    const rest = all.filter((e) => t >= e.freshUntil).sort(() => Math.random() - 0.5).slice(0, Math.ceil(KR_MAX_OLDER / 2));
+    for (const e of [...fresh, ...rest]) krSpawn(e, Math.random() * 0.85);
+  }
+
+  function spawnLantern(name, color = '#ff9f43', x = rand(100, W - 100)) {
+    if (!kit) return;
+    if (!kit.live.lanterns) kit.live.lanterns = [];
+    kit.live.lanterns.push({ x, color, name: name || '', seed: rand(0, 10), start: t, until: t + 14 });
+    if (kit.live.lanterns.length > 30) kit.live.lanterns.shift();
+  }
+  function spawnWish(textStr, x = rand(150, W - 150), y = rand(1120, 1240)) {
+    if (!kit) return;
+    if (!kit.live.wishes) kit.live.wishes = [];
+    kit.live.wishes.push({ text: textStr, x, y, seed: rand(0, 10), start: t, until: t + 7.5 });
+    if (kit.live.wishes.length > 16) kit.live.wishes.shift();
+  }
+
   // ---------- server events ----------
   function onFx(f) {
     const c = f.id ? chars.get(f.id) : null;
@@ -685,6 +849,10 @@
     switch (f.kind) {
       case 'say':
         if (c) c.say = { text: f.text, until: t + 4 };
+        if (theme.id === 'loy-krathong' && c && /อธิษฐาน|ขอพร|สาธุ/.test(f.text)) {
+          const clean = f.text.replace(/^(อธิษฐาน|ขอพร|สาธุ)\s*/i, '').trim() || 'สมหวังทุกประการ 🙏';
+          spawnWish(`${c.name}: ${clean}`);
+        }
         break;
       case 'pick':
         if (c) { c.shop = f.shop; c.next = 0; c.say = { text: `${theme.pickVerb || 'เชียร์'}${shop.name}`, until: t + 2.2 }; }
@@ -693,6 +861,22 @@
         // "shop" means: hold the icon of the viewer's own team (e.g. the food they eat).
         const e = f.emoji === 'shop' ? (c && c.shop !== null ? theme.shops[c.shop].icon : '🍡') : f.emoji || '✨';
         if (c) { c.hold = { e, until: t + 3.5 }; c.jumpUntil = t + 0.8; }
+        if (theme.id === 'loy-krathong' && c) {
+          const colors = ['#ff7eb6', '#ffd166', '#70d6ff', '#ff9f43'];
+          const teamIdx = hashId(c.id) % 4;
+          if (e === '🏮') {
+            spawnLantern(c.name, colors[teamIdx], clamp(c.x + rand(-50, 50), 90, W - 90));
+          } else if (e === '🙏' || e === '✨') {
+            c.goFloatKrathong((rx) => {
+              spawnWish(`${c.name}: ขอให้สมหวัง ✨`, rx);
+              spawnKrathong(c.name, 0, rx, rand(1215, 1250), rand(940, 1120));
+            });
+          } else {
+            c.goFloatKrathong((rx) => {
+              spawnKrathong(c.name, 0, rx, rand(1215, 1250), rand(940, 1120));
+            });
+          }
+        }
         break;
       }
       case 'hearts': {
@@ -720,10 +904,30 @@
           showBanner(title, state && state.phase === 'battle' ? `คะแนน${shopWord} ×2 นาน 20 วินาที` : 'ได้มงกุฎ 10 นาที', shop.color);
         }
         if (f.tier >= 5) triggerMegaShow(f.name, tierLabel, shop.color);
+        if (theme.id === 'loy-krathong') {
+          const release = (fn) => (c ? c.goFloatKrathong(fn) : fn(null));
+          // Gift tier 0..5 -> krathong tier 1..6; 100 and 299 coins float in the middle, big.
+          if (f.tier <= 3) release((rx) => spawnKrathong(f.name, f.tier + 1, rx, rand(1215, 1250), rand(940, 1180)));
+          if (f.tier === 2) spawnLantern(f.name, shop.color);
+          if (f.tier === 4) { release((rx) => spawnKrathong(f.name, 5, rx, rand(1180, 1230), rand(990, 1140))); spawnLantern(f.name, '#ffd166'); }
+          else if (f.tier >= 5) {
+            release((rx) => spawnKrathong(f.name, 6, rx, rand(1170, 1220), rand(1020, 1130)));
+            for (let k = 0; k < 10; k++) setTimeout(() => spawnLantern(k < 2 ? f.name : '', ['#ff7eb6', '#ffd166', '#70d6ff', '#ff9f43'][k % 4]), k * 250);
+          }
+        }
         const verb = visual ? 'เชียร์' : 'อุดหนุน';
         toast(f.pts ? `${f.name} ${verb}${shopWord} +${fmt(f.pts)}` : `${f.name} ส่งของขวัญ ${f.coins} เหรียญ`, shop.color);
         break;
       }
+      case 'follow':
+        fireworks(5, true);
+        if (c) {
+          c.jumpUntil = t + 2.5;
+          c.say = { text: 'กดติดตามแล้ว! 🎆', until: t + 3 };
+        }
+        if (theme.id === 'loy-krathong') spawnLantern(f.name, '#ffd166');
+        toast(`🎆 ${f.name} กดติดตาม! จุดพลุฉลอง!`, '#ffd166');
+        break;
       case 'fireworks': {
         fireworks(6);
         const isFanchant = theme.mode === 'center';
@@ -733,6 +937,9 @@
           fanchantUntil = t + dur;
           stageShout = { text: 'FANCHANT TIME!! กรี๊ดดด!', until: t + 4 };
           confetti(40, W - 40, 35);
+        }
+        if (theme.id === 'loy-krathong') {
+          for (let k = 0; k < 12; k++) setTimeout(() => spawnLantern('', ['#ff7eb6', '#ffd166', '#70d6ff', '#ff9f43'][k % 4]), k * 200);
         }
         const chants = ['แชนท์!! 💖', 'กรี๊ดดด! 🎶', 'สู้ๆ!! ✨'];
         for (const ch of chars.values()) {
@@ -1080,6 +1287,7 @@
       return;
     }
     for (const f of shopFx) { f.flash = Math.max(0, f.flash - dt * 2); f.lights = Math.max(0, f.lights - dt / 8); }
+    krTick();
     if (state && state.phase === 'result' && state.winner !== null && theme.mode !== 'coop' && Math.random() < 0.3) confetti(teamX(state.winner) - 120, teamX(state.winner) + 120, 1);
 
     const sec = (name, fn) => {
@@ -1100,7 +1308,9 @@
     }
     sec('chars', () => {
       for (const [id, c] of chars) if (!c.update(dt)) chars.delete(id);
-      [...chars.values()].filter((c) => !onStage || !onStage.has(c.id)).sort((a, b) => a.y - b.y).forEach((c) => c.draw());
+      const list = [...chars.values()].filter((c) => !onStage || !onStage.has(c.id)).map((c) => ({ y: c.y, draw: () => c.draw() }));
+      if (visual && visual.depthItems) for (const it of visual.depthItems()) list.push(it);
+      list.sort((a, b) => a.y - b.y).forEach((it) => it.draw());
     });
     sec('effects', () => {
       if (heartFeverUntil > t) {
@@ -1146,16 +1356,47 @@
   const DEBUG = new URLSearchParams(location.search).has('debug');
   const perf = { ms: 0, fps: 60, sec: {} };
 
+  // Scene size set on the control page: the 9:16 scene is fitted (not stretched) inside a
+  // w x h box at the top-left of the window; null = fill the window. The muted preview on the
+  // control page keeps its own size.
+  let viewBox = null;
+  function applyView(v) {
+    if (muted) return;
+    viewBox = v && v.w > 0 && v.h > 0 ? v : null;
+    const cv = document.getElementById('c');
+    if (!viewBox) {
+      document.body.style.cssText = '';
+      cv.style.cssText = '';
+      return;
+    }
+    // The w x h box sits in the middle of the window (shrunk to fit if the window is smaller,
+    // e.g. a phone size like 1080x2340 on a PC); the 9:16 scene is centered inside the box.
+    const k = Math.min(1, innerWidth / viewBox.w, innerHeight / viewBox.h);
+    const w = viewBox.w * k, h = viewBox.h * k;
+    const cw = Math.min(w, (h * W) / H), ch = (cw * H) / W;
+    document.body.style.cssText = 'display:block;position:relative';
+    cv.style.cssText = `position:absolute;left:${(innerWidth - cw) / 2}px;top:${(innerHeight - ch) / 2}px;width:${cw}px;height:${ch}px;max-width:none;max-height:none;aspect-ratio:auto`;
+  }
+  function reportViewport() {
+    if (!muted && sock && sock.readyState === 1) sock.send(JSON.stringify({ cmd: 'viewport', w: innerWidth, h: innerHeight }));
+  }
+  let vpTimer = 0;
+  window.addEventListener('resize', () => { clearTimeout(vpTimer); vpTimer = setTimeout(reportViewport, 300); if (viewBox) applyView(viewBox); });
+
   // LIVE Studio's Link source has no refresh button, so the scene reconnects by itself.
   function connect() {
     const ws = new WebSocket(`ws://${location.host}/ws`);
     sock = ws;
     // Tell the server this is a scene page (a muted preview does not count as a sound output).
-    ws.onopen = () => { connected = true; ws.send(JSON.stringify({ cmd: 'iam', role: 'scene', muted })); };
+    ws.onopen = () => { connected = true; ws.send(JSON.stringify({ cmd: 'iam', role: 'scene', muted })); reportViewport(); };
     ws.onclose = () => { connected = false; setTimeout(connect, 1500); };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
+      if (m.type === 'view') applyView(m.view);
+      else if (m.type === 'krathongs') krLoad(m.items, m.clear);
+      else if (m.type === 'krathong') krAdd(m.item, true);
       if (m.type === 'hello') {
+        if ('view' in m) applyView(m.view);
         // Also sent when the theme is switched from the control page.
         theme = m.theme;
         document.title = theme.title;
@@ -1172,7 +1413,7 @@
         titleCanvas = null;
         vendorLooks.clear();
         effects = []; toasts = []; banner = null; bigSign = null; megaShow = null; fanchantUntil = 0; heartFeverUntil = 0; heartFeverAcc = 0; stageShout = null;
-        if (kit) kit.live.fancam = null;
+        if (kit) { kit.live.fancam = null; kit.live.krathongs = null; kit.live.lanterns = null; kit.live.wishes = null; }
         for (const c of chars.values()) c.next = 0;
       } else if (m.type === 'charStyle') charStyle = m.style;
       else if (m.type === 'formation') formation = m.n;

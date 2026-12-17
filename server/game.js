@@ -260,6 +260,10 @@ export class Game {
     const p = this.ensurePlayer(ev.user);
     p.lastActive = now;
     if (ev.type === 'join') return;
+    if (ev.type === 'follow') {
+      this.fx({ kind: 'follow', id: p.id, name: p.name });
+      return;
+    }
     if (ev.type === 'chat') this.onChat(p, ev.text, now);
     else if (ev.type === 'gift') this.onGift(p, ev.coins, now);
   }

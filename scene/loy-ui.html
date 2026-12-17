@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เลือกฉากลอยกระทง</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#14121f; --panel:#1f1c30; --line:#34304d; --text:#f1eefc; --muted:#a39fbd; --accent:#ffd166; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 Kanit, Tahoma, sans-serif; }
+  main { max-width:1320px; margin:0 auto; padding:24px 16px 40px; }
+  h1 { margin:0 0 4px; font-size:26px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:16px; }
+  @media (max-width:1000px) { .grid { grid-template-columns:repeat(2, 1fr); } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:12px; }
+  .card h2 { margin:0; font-size:18px; } .card h2 b { color:var(--accent); margin-right:6px; }
+  .card p { margin:2px 0 10px; color:var(--muted); font-size:13.5px; min-height:62px; }
+  canvas { width:100%; aspect-ratio:9/16; display:block; border-radius:10px; background:#000; cursor:zoom-in; }
+  .big { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:9; }
+  .big.on { display:flex; } .big canvas { height:96vh; width:auto; cursor:zoom-out; }
+</style>
+</head>
+<body>
+<main>
+  <h1>เลือกฉากลอยกระทง 4 แบบ</h1>
+  <p class="sub">ตัวหนังสือด้านบนและแถบของขวัญด้านล่างเหมือนเดิม เปลี่ยนเฉพาะฉาก · คลิกภาพเพื่อดูใหญ่</p>
+  <div class="grid" id="grid"></div>
+</main>
+<div class="big" id="big"></div>
+<script src="/scene/characters.js"></script>
+<script src="/scene/krathong-art.js"></script>
+<script>
+(() => {
+  const W = 1080, H = 1920, R = 0.5; // drawn at half size
+  const FONT = 'Kanit, Tahoma, sans-serif';
+  const TAU = Math.PI * 2;
+  let ctx, t = 0;
+  const LAYOUTS = [
+    { id: 1, name: 'ท่าน้ำหน้าวัด', desc: 'โบสถ์กับเจดีย์ทองฝั่งตรงข้าม ตัวละครยืนบนบันไดท่าน้ำ 3 ขั้น ทางแสงจันทร์กลางแม่น้ำ' },
+    { id: 2, name: 'สะพานไม้โค้ง', desc: 'สะพานไม้โค้งข้ามแม่น้ำ ตัวละครยืนเรียงบนสะพาน กระทงลอยลอดใต้สะพาน เงาสะพานสะท้อนน้ำ' },
+    { id: 3, name: 'ยี่เป็งเน้นฟ้า', desc: 'โคมลอยเต็มฟ้า ภูเขาเป็นชั้นๆ ตัวละครยืนบนเนินหญ้าถือโคม แม่น้ำแคบด้านล่าง' },
+    { id: 4, name: 'ศาลาริมน้ำโค้ง', desc: 'ศาลาไทยกับต้นไม้ประดับไฟ ตลิ่งโค้งเฉียงจากซ้ายล่างขึ้นขวา ตัวละครยืนตามแนวโค้ง มองเห็นลึก' },
+  ];
+
+  // ---------- helpers ----------
+  const hexA = (h, a) => { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+  function glow(x, y, r, col, a = 0.6) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, hexA(col, a)); g.addColorStop(1, hexA(col, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  }
+  const add = (fn) => { ctx.save(); ctx.globalCompositeOperation = 'lighter'; fn(); ctx.restore(); };
+  const rnd = (i, k = 1) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
+  function vgrad(y0, y1, stops) { const g = ctx.createLinearGradient(0, y0, 0, y1); stops.forEach(([p, c]) => g.addColorStop(p, c)); return g; }
+  function sky(y0, y1, stops) { ctx.fillStyle = vgrad(y0, y1, stops); ctx.fillRect(0, y0, W, y1 - y0); }
+  function stars(n, y0, y1) {
+    for (let i = 0; i < n; i++) { const a = 0.3 + 0.5 * Math.abs(Math.sin(t * 1.5 + i)); ctx.fillStyle = `rgba(255,255,240,${a})`; ctx.fillRect(rnd(i) * W, y0 + rnd(i, 2) * (y1 - y0), 2.2, 2.2); }
+  }
+  function moon(x, y, r) {
+    add(() => { glow(x, y, r * 4.2, '#ffe9a8', 0.28); glow(x, y, r * 2, '#fff2c4', 0.45); });
+    ctx.fillStyle = vgrad(y - r, y + r, [[0, '#fffbe8'], [1, '#ffe7a0']]); ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(214,190,120,0.35)'; [[-0.3, -0.2, 0.18], [0.25, 0.15, 0.13], [-0.05, 0.4, 0.1]].forEach(([a, b, c]) => { ctx.beginPath(); ctx.arc(x + a * r, y + b * r, c * r, 0, TAU); ctx.fill(); });
+  }
+  function lantern(x, y, s, col = '#ff9f43') {
+    add(() => glow(x, y + 4 * s, 34 * s, col, 0.45));
+    ctx.fillStyle = vgrad(y - 18 * s, y + 14 * s, [[0, '#b8502a'], [0.6, col], [1, '#fff2b2']]);
+    ctx.beginPath(); ctx.moveTo(x - 11 * s, y - 16 * s); ctx.quadraticCurveTo(x, y - 21 * s, x + 11 * s, y - 16 * s); ctx.lineTo(x + 8 * s, y + 12 * s); ctx.lineTo(x - 8 * s, y + 12 * s); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff8dc'; ctx.beginPath(); ctx.arc(x, y + 10 * s, 3.2 * s, 0, TAU); ctx.fill();
+  }
+  function skyLanterns(n, y0, y1, sMin, sMax, seed = 0) {
+    for (let i = 0; i < n; i++) {
+      const sp = 10 + rnd(i, seed + 3) * 14, h = y1 - y0;
+      const y = y1 - ((t * sp + rnd(i, seed) * h) % h);
+      const x = rnd(i, seed + 1) * W + Math.sin(t * 0.7 + i) * 14;
+      const depth = rnd(i, seed + 5);
+      lantern(x, y, sMin + depth * (sMax - sMin), ['#ff9f43', '#ffb347', '#ff8a5b', '#ffd166'][i % 4]);
+    }
+  }
+  function stringLights(x1, y1, x2, y2, sag, n, cols = ['#ffd166', '#ff9fc9', '#9be7ff', '#ffb347']) {
+    ctx.strokeStyle = 'rgba(30,20,20,0.8)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 + sag * 2, x2, y2); ctx.stroke();
+    for (let i = 1; i < n; i++) {
+      const p = i / n, mx = (x1 + x2) / 2, my = (y1 + y2) / 2 + sag * 2;
+      const x = (1 - p) ** 2 * x1 + 2 * (1 - p) * p * mx + p * p * x2, y = (1 - p) ** 2 * y1 + 2 * (1 - p) * p * my + p * p * y2;
+      const c = cols[i % cols.length], tw = 0.6 + 0.4 * Math.sin(t * 3 + i);
+      add(() => glow(x, y + 4, 14, c, 0.5 * tw)); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y + 4, 3.6, 0, TAU); ctx.fill();
+    }
+  }
+  function tree(x, y, h, col = '#0b1a1a', lights = 0) {
+    ctx.fillStyle = col; ctx.fillRect(x - h * 0.04, y - h * 0.45, h * 0.08, h * 0.45);
+    for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(x + (rnd(i, x) - 0.5) * h * 0.55, y - h * (0.55 + rnd(i, x + 1) * 0.38), h * (0.16 + rnd(i, x + 2) * 0.1), 0, TAU); ctx.fill(); }
+    for (let i = 0; i < lights; i++) {
+      const lx = x + (rnd(i, x + 7) - 0.5) * h * 0.6, ly = y - h * (0.5 + rnd(i, x + 8) * 0.42), tw = 0.5 + 0.5 * Math.sin(t * 2.6 + i);
+      add(() => glow(lx, ly, 9, '#ffe08a', 0.7 * tw)); ctx.fillStyle = '#fff3c0'; ctx.fillRect(lx - 1.5, ly - 1.5, 3, 3);
+    }
+  }
+  // Thai temple hall: stacked roofs with chofa horns, lit windows.
+  function temple(x, y, s, lit = true) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    ctx.fillStyle = '#1a1230'; ctx.fillRect(-110, -70, 220, 70);
+    if (lit) for (let i = -3; i <= 3; i++) { ctx.fillStyle = 'rgba(255,200,110,0.85)'; ctx.fillRect(i * 28 - 7, -52, 14, 30); add(() => glow(i * 28, -37, 26, '#ffbe5c', 0.25)); }
+    const roof = (w, h, yy, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(-w, yy); ctx.lineTo(0, yy - h); ctx.lineTo(w, yy); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-w, yy); ctx.lineTo(0, yy - h); ctx.lineTo(w, yy); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(w, yy); ctx.quadraticCurveTo(w + 14, yy - 4, w + 12, yy - 18); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-w, yy); ctx.quadraticCurveTo(-w - 14, yy - 4, -w - 12, yy - 18); ctx.stroke(); };
+    roof(140, 60, -66, '#3a1d2c'); roof(112, 70, -96, '#4a2234'); roof(80, 66, -130, '#57283c');
+    ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, -196); ctx.quadraticCurveTo(6, -214, 16, -212); ctx.stroke();
+    ctx.restore();
+  }
+  function chedi(x, y, h) {
+    add(() => glow(x, y - h * 0.4, h * 0.9, '#ffcf66', 0.28));
+    const g = vgrad(y - h, y, [[0, '#fff0b0'], [0.5, '#f1b941'], [1, '#a86a12']]); ctx.fillStyle = g;
+    ctx.fillRect(x - h * 0.3, y - h * 0.12, h * 0.6, h * 0.12); ctx.fillRect(x - h * 0.24, y - h * 0.2, h * 0.48, h * 0.09);
+    ctx.beginPath(); ctx.ellipse(x, y - h * 0.32, h * 0.2, h * 0.16, 0, Math.PI, 0); ctx.lineTo(x + h * 0.2, y - h * 0.2); ctx.lineTo(x - h * 0.2, y - h * 0.2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x - h * 0.07, y - h * 0.44); ctx.lineTo(x, y - h); ctx.lineTo(x + h * 0.07, y - h * 0.44); ctx.fill();
+    for (let i = 1; i < 6; i++) { ctx.fillRect(x - h * (0.075 - i * 0.008), y - h * (0.46 + i * 0.07), h * (0.15 - i * 0.016), 3); }
+  }
+  function water(y0, y1, moonX, stops = [[0, '#0b1b46'], [1, '#04102a']]) {
+    sky(y0, y1, stops);
+    // gentle ripple lines
+    for (let i = 0; i < 46; i++) {
+      const p = i / 46, y = y0 + p * p * (y1 - y0), len = 30 + p * 140, x = (rnd(i, 4) * W + t * (8 + p * 20)) % (W + 200) - 100;
+      ctx.strokeStyle = `rgba(150,190,255,${0.05 + p * 0.08})`; ctx.lineWidth = 1 + p * 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.stroke();
+    }
+    if (moonX != null) moonPath(moonX, y0, y1);
+  }
+  function moonPath(x, y0, y1) {
+    add(() => {
+      const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, 'rgba(255,230,150,0.35)'); g.addColorStop(1, 'rgba(255,230,150,0.05)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - 30, y0); ctx.lineTo(x + 30, y0); ctx.lineTo(x + 170, y1); ctx.lineTo(x - 170, y1); ctx.fill();
+      for (let i = 0; i < 40; i++) {
+        const p = rnd(i, 9), y = y0 + p * (y1 - y0), w = 20 + p * 120, off = Math.sin(t * 2 + i) * (10 + p * 50);
+        ctx.fillStyle = `rgba(255,240,190,${0.25 + 0.35 * Math.abs(Math.sin(t * 2.4 + i * 1.7))})`; ctx.fillRect(x + off - w / 2, y, w, 2 + p * 3);
+      }
+    });
+  }
+  // Krathongs on water: list of [x, y, set, tier, name]
+  function krathongs(list) {
+    list.slice().sort((a, b) => a[1] - b[1]).forEach(([x0, y, set, tier, name], i) => {
+      const depth = Math.max(0.45, Math.min(1.5, (y - 1000) / 520 + 0.55));
+      const x = x0 + Math.sin(t * 0.25 + i) * 18;
+      const sc = depth * KrathongArt.TIER_SCALE[tier];
+      add(() => { ctx.globalAlpha = 0.35; glow(x, y + 16 * sc, 40 * sc, '#ffcf66', 0.35); });
+      KrathongArt.draw(ctx, set, tier, x, y + Math.sin(t * 2.2 + i) * 2, sc, t);
+      if (name) tag(x, y + 20 * sc, name, tier >= 5, depth);
+    });
+  }
+  function tag(x, y, txt, gold, s = 1) {
+    const size = Math.round((gold ? 19 : 15) * Math.min(1.2, Math.max(0.8, s)));
+    ctx.font = `600 ${size}px ${FONT}`; const w = ctx.measureText(txt).width + 16, h = size + 9;
+    ctx.fillStyle = gold ? 'rgba(255,209,102,0.95)' : 'rgba(6,12,32,0.72)'; ctx.beginPath(); ctx.roundRect(x - w / 2, y, w, h, h / 2); ctx.fill();
+    ctx.fillStyle = gold ? '#1b102c' : '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + h / 2 + 1);
+  }
+  const NAMES = ['ฟ้าใส', 'ต้นข้าว', 'มะปราง', 'ภูผา', 'พลอย', 'ใบเตย', 'น้ำหวาน', 'ข้าวหอม', 'ปุยฝ้าย', 'ซันนี่', 'กิ่งแก้ว', 'ภูมิ', 'แพรวา', 'ชมพู่', 'นนท์', 'อิงฟ้า', 'โบ๊ท', 'มายด์'];
+  const looks = new Map();
+  // People: list of [x, y(feet), scale, seed, opts]
+  function people(list) {
+    list.slice().sort((a, b) => a[1] - b[1]).forEach(([x, y, s0, seed, o = {}]) => {
+      const s = s0 * 1.35;
+      if (!looks.has(seed)) looks.set(seed, Characters.makeLook('F', seed * 7919 + 11));
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(x, y, 22 * s, 6 * s, 0, 0, TAU); ctx.fill();
+      const r = Characters.draw(ctx, 'F', looks.get(seed), x, y, s, { pose: o.pose || 'idle', t: t + seed, facing: o.face || 1 });
+      if (o.lantern) lantern(r.hand[0], r.hand[1] - 18 * s, 0.75 * s, '#ffb347');
+      if (o.krathong != null) KrathongArt.draw(ctx, o.set || 'A', o.krathong, r.hand[0], r.hand[1] + 4 * s, 0.6 * s, t);
+      if (o.name) tag(x, y + 6, NAMES[seed % NAMES.length], false, s);
+      if (o.say) bubble(x, r.top - 12, o.say);
+    });
+  }
+  function bubble(x, y, txt) {
+    ctx.font = `600 17px ${FONT}`; const w = ctx.measureText(txt).width + 22;
+    ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - 34, w, 30, 15); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x - 6, y - 5); ctx.lineTo(x, y + 4); ctx.lineTo(x + 6, y - 5); ctx.fill();
+    ctx.fillStyle = '#2b1d2c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y - 18);
+  }
+  function wish(x, y, txt) {
+    const a = 0.6 + 0.3 * Math.sin(t * 2 + x);
+    ctx.font = `600 17px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    add(() => glow(x, y, 70, '#ffd98a', 0.18 * a)); ctx.fillStyle = `rgba(255,236,180,${a})`; ctx.fillText(txt, x, y);
+  }
+
+  // ---------- HUD (same as now, only a stand-in to judge the layout) ----------
+  function hud() {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `800 76px ${FONT}`; ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(60,30,0,0.7)'; ctx.strokeText('ลอยกระทงคืนเพ็ญ', W / 2, 70);
+    ctx.fillStyle = vgrad(30, 110, [[0, '#fff4c2'], [1, '#ffb43c']]); ctx.fillText('ลอยกระทงคืนเพ็ญ', W / 2, 70);
+    const pill = (x, y, w, h, fill, stroke) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill(); if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); } };
+    pill(W / 2 - 170, 124, 340, 44, 'rgba(10,8,30,0.85)', 'rgba(255,209,102,0.7)'); ctx.font = `600 22px ${FONT}`; ctx.fillStyle = '#fff'; ctx.fillText('ค่ำคืนลอยกระทง 4:58', W / 2, 147);
+    pill(20, 186, W - 40, 64, 'rgba(10,8,30,0.82)', 'rgba(255,209,102,0.8)'); ctx.textAlign = 'left'; ctx.font = `600 22px ${FONT}`; ctx.fillStyle = '#ffd166'; ctx.fillText('คืนเพ็ญเลเวล 4', 44, 207);
+    ctx.textAlign = 'right'; ctx.font = `400 17px ${FONT}`; ctx.fillStyle = '#cfc8ea'; ctx.fillText('สว่างไสว 44% · ลอยไปแล้ว 1,205 ดวง', W - 44, 207);
+    pill(44, 226, W - 88, 12, 'rgba(255,255,255,0.12)'); pill(44, 226, (W - 88) * 0.44, 12, '#ffd166');
+    ctx.fillStyle = 'rgba(10,8,30,0.7)'; ctx.beginPath(); ctx.roundRect(20, 262, W - 40, 106, 16); ctx.fill();
+    ctx.textAlign = 'left'; ctx.font = `600 20px ${FONT}`; ctx.fillStyle = '#ffd166'; ctx.fillText('วิธีเล่น', 40, 284);
+    ctx.font = `400 17px ${FONT}`; ctx.fillStyle = '#e8e2ff';
+    ['• พิมพ์ "ลอย" / "โคม" ปล่อยกระทงและโคมชื่อคุณ', '• กดติดตาม = จุดพลุริมน้ำฉลอง!', '• พิมพ์ "อธิษฐาน ..." คำขอพรลอยจากน้ำ', '• ส่งของขวัญ = กระทง & โคมพิเศษ'].forEach((s, i) => ctx.fillText(s, 40 + (i % 2) * 520, 316 + Math.floor(i / 2) * 30));
+    // bottom gift bar
+    ctx.fillStyle = vgrad(1700, H, [[0, 'rgba(12,8,30,0)'], [0.15, 'rgba(12,8,30,0.92)'], [1, 'rgba(12,8,30,0.98)']]); ctx.fillRect(0, 1700, W, 220);
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 16; ctx.beginPath(); ctx.arc(110, 1810, 62, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = '#ff7eb6'; ctx.beginPath(); ctx.arc(110, 1810, 62, -Math.PI / 2, -Math.PI / 2 + TAU * 0.33); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.font = `800 30px ${FONT}`; ctx.fillStyle = '#fff'; ctx.fillText('33%', 110, 1812);
+    const gifts = [['1', 'กระทงดอกบัว'], ['5', 'กระทงเทียนทอง'], ['10', 'โคมลอยชื่อคุณ'], ['30', 'กระทงสาย 5 ดวง'], ['100', 'เรือหงส์ทอง'], ['299', 'กระทงใหญ่']];
+    gifts.forEach(([c, n], i) => {
+      const x = 210 + (i % 3) * 285, y = 1738 + Math.floor(i / 3) * 86;
+      ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.beginPath(); ctx.roundRect(x, y, 270, 76, 14); ctx.fill(); ctx.strokeStyle = 'rgba(255,209,102,0.35)'; ctx.lineWidth = 2; ctx.stroke();
+      KrathongArt.draw(ctx, 'ABCD'[i % 4], i + 1, x + 40, y + 50, i >= 4 ? 0.32 : 0.6, t);
+      ctx.textAlign = 'left'; ctx.font = `800 24px ${FONT}`; ctx.fillStyle = '#ffd166'; ctx.fillText(`● ${c}`, x + 80, y + 24);
+      ctx.font = `600 19px ${FONT}`; ctx.fillStyle = '#fff'; ctx.fillText(n, x + 80, y + 54);
+    });
+  }
+
+  // ---------- Layout 1: temple pier ----------
+  function L1() {
+    sky(0, 900, [[0, '#070b24'], [0.55, '#1a1c52'], [1, '#4a2a5e']]); stars(90, 380, 760);
+    moon(800, 520, 70); skyLanterns(16, 380, 860, 0.45, 0.95, 1);
+    // far bank: trees, temple, chedi
+    tree(60, 905, 230, '#0a1424', 6); tree(1010, 905, 260, '#0a1424', 7); tree(250, 905, 150, '#0d1a2c', 3);
+    chedi(845, 905, 230); temple(470, 905, 1.25);
+    stringLights(0, 760, 300, 800, 20, 10); stringLights(780, 780, 1080, 740, 18, 10);
+    ctx.fillStyle = '#0a1024'; ctx.fillRect(0, 900, W, 14);
+    water(912, 1700, 800, [[0, '#132257'], [0.4, '#0b1a45'], [1, '#050d26']]);
+    // reflection of temple lights
+    add(() => { for (let i = -3; i <= 3; i++) { ctx.fillStyle = `rgba(255,190,100,${0.12 + 0.08 * Math.sin(t * 3 + i)})`; ctx.fillRect(470 + i * 35 - 6, 925 + Math.abs(i) * 2, 12, 60); } });
+    krathongs([[140, 980, 'A', 0], [320, 1000, 'D', 1], [640, 975, 'B', 0], [980, 1010, 'C', 2], [800, 1080, 'B', 6, 'ซันนี่ · 299'], [210, 1100, 'C', 1, 'ภูผา'], [480, 1140, 'D', 3], [950, 1210, 'A', 5, 'พลอย · 100']]);
+    // stone ghat steps (front-left to right), 3 tiers
+    const step = (y, h, x0, x1, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.lineTo(x1 + 40, y + h); ctx.lineTo(x0 - 40, y + h); ctx.closePath(); ctx.fill();
+      // stone blocks + warm candle light on the edge
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 2; const bw = 90 + h * 0.6;
+      for (let x = x0 + ((y * 7) % bw); x < x1; x += bw) { ctx.beginPath(); ctx.moveTo(x, y + 6); ctx.lineTo(x + (x - 540) * 0.04, y + h); ctx.stroke(); }
+      ctx.fillStyle = 'rgba(255,200,120,0.22)'; ctx.fillRect(x0, y, x1 - x0, 5); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(x0 - 40, y + h - 8, x1 - x0 + 80, 8); };
+    step(1290, 70, -40, 1120, '#7a6152'); step(1360, 90, -60, 1140, '#665044'); step(1450, 110, -80, 1160, '#523f36'); step(1560, 160, -100, 1180, '#3f302a');
+    // candles along the steps
+    for (let i = 0; i < 9; i++) { const x = 70 + i * 118; add(() => glow(x, 1300, 26, '#ffcf66', 0.55)); ctx.fillStyle = '#fff3d6'; ctx.fillRect(x - 3, 1290, 6, 12); ctx.fillStyle = '#fffbe6'; ctx.beginPath(); ctx.ellipse(x, 1285, 3, 6, 0, 0, TAU); ctx.fill(); }
+    const P = [];
+    for (let i = 0; i < 6; i++) P.push([120 + i * 168, 1345, 0.95, i, { name: i % 2 === 0, krathong: i % 3 === 0 ? 0 : null, set: 'ABCD'[i % 4] }]);
+    for (let i = 0; i < 5; i++) P.push([200 + i * 175, 1440, 1.08, 10 + i, { name: i === 2, pose: i === 1 ? 'cheer' : 'idle' }]);
+    for (let i = 0; i < 4; i++) P.push([170 + i * 245, 1560, 1.22, 20 + i, { name: i % 2 === 1, say: i === 0 ? 'สุขสันต์วันลอยกระทง' : null }]);
+    people(P);
+    wish(560, 1215, 'มะปราง: ขอให้สมหวังทุกประการ 🙏');
+  }
+
+  // ---------- Layout 2: arched wooden bridge ----------
+  function L2() {
+    sky(0, 860, [[0, '#060a22'], [0.6, '#1b2459'], [1, '#3b3570']]); stars(80, 380, 720);
+    moon(250, 520, 64); skyLanterns(14, 380, 820, 0.45, 0.9, 2);
+    for (let i = 0; i < 5; i++) tree(80 + i * 240, 860, 140 + (i % 2) * 60, '#0b1428', 3);
+    water(850, 1700, 250, [[0, '#14245c'], [0.5, '#0b1a45'], [1, '#050d26']]);
+    krathongs([[600, 900, 'A', 0], [880, 930, 'C', 1], [420, 950, 'B', 0]]);
+    // bridge arch: deck from (40,1200) up to (540,1040) down to (1040,1200)
+    const deckY = (x) => 1200 - 160 * Math.sin(Math.PI * (x - 40) / 1000);
+    // reflection
+    ctx.save(); ctx.globalAlpha = 0.22; ctx.strokeStyle = '#c98a4a'; ctx.lineWidth = 26; ctx.beginPath();
+    for (let x = 40; x <= 1040; x += 20) { const y = 1200 + (1200 - deckY(x)) * 0.9 + 60; x === 40 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.stroke(); ctx.restore();
+    // pillars
+    ctx.fillStyle = '#3d2618'; for (let x = 90; x < 1040; x += 110) ctx.fillRect(x - 8, deckY(x), 16, 1300 - deckY(x));
+    // deck
+    ctx.strokeStyle = '#7a4a26'; ctx.lineWidth = 34; ctx.beginPath(); for (let x = 20; x <= 1060; x += 10) { const y = deckY(Math.max(40, Math.min(1040, x))); x === 20 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.stroke();
+    ctx.strokeStyle = '#a8693a'; ctx.lineWidth = 6; ctx.beginPath(); for (let x = 20; x <= 1060; x += 10) { const y = deckY(Math.max(40, Math.min(1040, x))) - 14; x === 20 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.stroke();
+    // people on the bridge (behind railing)
+    const P = [];
+    for (let i = 0; i < 9; i++) { const x = 110 + i * 108; P.push([x, deckY(x) - 12, 0.98, 30 + i, { name: i % 3 === 1, lantern: i === 4, pose: i === 6 ? 'cheer' : 'idle', face: x < 540 ? 1 : -1 }]); }
+    people(P);
+    // railing + lantern posts
+    ctx.strokeStyle = '#5e381c'; ctx.lineWidth = 5; ctx.beginPath(); for (let x = 20; x <= 1060; x += 10) { const y = deckY(Math.max(40, Math.min(1040, x))) - 50; x === 20 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.stroke();
+    for (let x = 60; x <= 1040; x += 54) { ctx.fillStyle = '#5e381c'; ctx.fillRect(x - 3, deckY(x) - 50, 6, 40); }
+    [60, 300, 540, 780, 1020].forEach((x) => { const y = deckY(x) - 50; ctx.fillStyle = '#4a2c16'; ctx.fillRect(x - 5, y - 60, 10, 60); lantern(x, y - 70, 0.9, '#ff7a3d'); });
+    krathongs([[180, 1300, 'D', 2], [520, 1290, 'A', 6, 'ซันนี่ · 299'], [900, 1320, 'C', 3], [300, 1460, 'B', 1, 'ภูผา'], [760, 1470, 'C', 5, 'พลอย · 100'], [120, 1600, 'A', 0, 'ฟ้าใส'], [980, 1610, 'D', 0]]);
+    wish(540, 1400, 'ต้นข้าว: ขอให้รวยๆ ✨');
+  }
+
+  // ---------- Layout 3: Yi Peng sky ----------
+  function L3() {
+    sky(0, 1300, [[0, '#0a0b2a'], [0.45, '#2b1f5a'], [0.8, '#7a3a5e'], [1, '#c26a4c']]); stars(70, 380, 700);
+    moon(180, 470, 52);
+    skyLanterns(34, 380, 1180, 0.35, 1.35, 3);
+    // layered mountains
+    const ridge = (base, amp, col, seed) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, H); for (let x = 0; x <= W; x += 30) ctx.lineTo(x, base - amp * (0.5 + 0.5 * Math.sin(x * 0.006 + seed) * Math.cos(x * 0.011 + seed * 2))); ctx.lineTo(W, H); ctx.fill(); };
+    ridge(1120, 140, '#3a2350', 1); ridge(1190, 110, '#2a1a3e', 3); ridge(1260, 70, '#1c1230', 5);
+    // grassy hill where people stand
+    ctx.fillStyle = vgrad(1250, 1520, [[0, '#1f3a2a'], [1, '#132619']]); ctx.beginPath(); ctx.moveTo(0, 1330); ctx.quadraticCurveTo(540, 1230, W, 1330); ctx.lineTo(W, 1520); ctx.lineTo(0, 1520); ctx.fill();
+    for (let i = 0; i < 40; i++) { const x = rnd(i, 6) * W, y = 1300 + rnd(i, 7) * 200; ctx.strokeStyle = 'rgba(120,180,120,0.25)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 3, y - 10); ctx.stroke(); }
+    const P = [];
+    for (let i = 0; i < 7; i++) { const x = 90 + i * 150; P.push([x, 1330 - 100 * Math.sin(Math.PI * x / W) + 20, 0.9, 40 + i, { lantern: i % 2 === 0, pose: i % 2 ? 'idle' : 'hold', name: i % 3 === 0 }]); }
+    for (let i = 0; i < 6; i++) { const x = 160 + i * 155; P.push([x, 1470, 1.12, 50 + i, { lantern: i % 2 === 1, name: i === 2, say: i === 4 ? 'สวยมากก' : null }]); }
+    people(P);
+    // river strip
+    ctx.fillStyle = '#0a0f26'; ctx.fillRect(0, 1505, W, 10);
+    water(1512, 1700, 540, [[0, '#2a2552'], [1, '#0a1030']]);
+    krathongs([[130, 1560, 'A', 0], [330, 1590, 'C', 1, 'ฟ้าใส'], [560, 1580, 'D', 5, 'พลอย · 100'], [800, 1560, 'B', 2], [980, 1600, 'C', 0]]);
+    // the 299 gift: a giant golden lantern rises
+    lantern(540, 820 + Math.sin(t) * 10, 3.2, '#ffcf66'); tag(540, 900, 'ซันนี่ · 299', true, 1.2);
+    wish(760, 1030, 'ภูมิ: ขอให้สอบติด 🙏');
+  }
+
+  // ---------- Layout 4: riverside pavilion on a curved bank ----------
+  function L4() {
+    sky(0, 980, [[0, '#071028'], [0.6, '#16305c'], [1, '#2e4a7a']]); stars(70, 380, 760);
+    moon(860, 500, 60); skyLanterns(12, 380, 900, 0.4, 0.85, 4);
+    for (let i = 0; i < 7; i++) tree(i * 170 + 40, 960, 110 + (i % 3) * 30, '#0a1830', 2);
+    water(950, 1700, 860, [[0, '#17315f'], [0.5, '#0c1f48'], [1, '#061232']]);
+    krathongs([[300, 1000, 'B', 0], [600, 990, 'A', 1], [900, 1040, 'C', 0], [700, 1110, 'D', 2], [930, 1180, 'A', 6, 'ซันนี่ · 299'], [560, 1250, 'C', 3]]);
+    // curved bank from bottom-left sweeping up to the right
+    ctx.fillStyle = vgrad(1050, 1720, [[0, '#4a3a2e'], [1, '#2a1f19']]); ctx.beginPath();
+    ctx.moveTo(0, 1060); ctx.bezierCurveTo(260, 1120, 300, 1420, 640, 1520); ctx.bezierCurveTo(820, 1575, 960, 1580, W, 1590); ctx.lineTo(W, 1720); ctx.lineTo(0, 1720); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,214,140,0.5)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, 1060); ctx.bezierCurveTo(260, 1120, 300, 1420, 640, 1520); ctx.bezierCurveTo(820, 1575, 960, 1580, W, 1590); ctx.stroke();
+    // pavilion (sala) at top-left of the bank
+    ctx.save(); ctx.translate(150, 1120);
+    ctx.fillStyle = '#5a2e1e'; [-90, -30, 30, 90].forEach((x) => ctx.fillRect(x - 6, -150, 12, 150));
+    ctx.fillStyle = '#7a2c2c'; ctx.beginPath(); ctx.moveTo(-140, -150); ctx.lineTo(0, -240); ctx.lineTo(140, -150); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#9a3a32'; ctx.beginPath(); ctx.moveTo(-110, -200); ctx.lineTo(0, -280); ctx.lineTo(110, -200); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-140, -150); ctx.lineTo(0, -240); ctx.lineTo(140, -150); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-110, -200); ctx.lineTo(0, -280); ctx.lineTo(110, -200); ctx.stroke();
+    for (let i = -2; i <= 2; i++) lantern(i * 50, -128, 0.7, '#ff7a3d');
+    ctx.restore();
+    stringLights(260, 1080, 640, 1330, 30, 12); stringLights(640, 1330, 1080, 1420, 24, 12);
+    // people along the bank curve, bigger as they come forward
+    const P = []; const curve = (p) => { const a = [0, 1060], b = [260, 1120], c = [300, 1420], d = [640, 1520]; const q = 1 - p; return [q ** 3 * a[0] + 3 * q * q * p * b[0] + 3 * q * p * p * c[0] + p ** 3 * d[0], q ** 3 * a[1] + 3 * q * q * p * b[1] + 3 * q * p * p * c[1] + p ** 3 * d[1]]; };
+    for (let i = 0; i < 6; i++) { const [x, y] = curve(0.3 + i * 0.13); P.push([x + 40, y + 30, 0.8 + i * 0.07, 60 + i, { name: i % 2 === 0, krathong: i === 2 ? 0 : null }]); }
+    for (let i = 0; i < 5; i++) { const x = 700 + i * 90; P.push([x, 1600 + (i % 2) * 20, 1.2, 70 + i, { name: i === 1, pose: i === 3 ? 'cheer' : 'idle', say: i === 0 ? 'ลอย' : null }]); }
+    people(P);
+    krathongs([[820, 1400, 'B', 5, 'พลอย · 100']]);
+    wish(700, 1260, 'แพรวา: สุขภาพแข็งแรง 🌸');
+  }
+
+  const FN = { 1: L1, 2: L2, 3: L3, 4: L4 };
+  const grid = document.getElementById('grid'), big = document.getElementById('big');
+  const cvs = [];
+  for (const l of LAYOUTS) {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = `<h2><b>แบบ ${l.id}</b>${l.name}</h2><p>${l.desc}</p>`;
+    const cv = document.createElement('canvas'); cv.width = W * R; cv.height = H * R; card.append(cv); grid.append(card);
+    cv.onclick = () => { const c2 = document.createElement('canvas'); c2.width = W * 0.75; c2.height = H * 0.75; big.innerHTML = ''; big.append(c2); big.classList.add('on'); cvs.push({ cv: c2, id: l.id, s: 0.75, big: true }); };
+    cvs.push({ cv, id: l.id, s: R });
+  }
+  big.onclick = () => { big.classList.remove('on'); big.innerHTML = ''; for (let i = cvs.length - 1; i >= 0; i--) if (cvs[i].big) cvs.splice(i, 1); };
+  let last = 0;
+  function frame(ms) {
+    requestAnimationFrame(frame);
+    if (ms - last < 50) return; last = ms; t = ms / 1000;
+    for (const c of cvs) {
+      ctx = c.cv.getContext('2d'); ctx.setTransform(c.s, 0, 0, c.s, 0, 0); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.save(); FN[c.id](); ctx.restore(); ctx.save(); hud(); ctx.restore();
+    }
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

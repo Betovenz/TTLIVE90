@@ -10,6 +10,7 @@ import { Game } from './game.js';
 import { Simulator } from './simulator.js';
 import { Voice } from './voice.js';
 import { Music, MAX_BYTES } from './music.js';
+import { KrathongStore } from './krathongs.js';
 import { LiveConnector } from './connector.js';
 import { serveAvatar, sampleAvatarSvg } from './avatars.js';
 
@@ -31,21 +32,33 @@ for (const dir of fs.readdirSync(path.join(root, 'themes'), { withFileTypes: tru
     THEMES.set(t.id, t);
   }
 }
-let theme = THEMES.get(process.env.THEME) || THEMES.get(settings.defaultTheme) || [...THEMES.values()][0];
+// Choices made on the control page that should survive a restart (e.g. the default scene).
+const PREFS_FILE = path.join(root, 'data', 'prefs.json');
+let prefs = {};
+try { prefs = readJson(PREFS_FILE); } catch { /* first run: no file yet */ }
+function savePrefs() {
+  fs.mkdirSync(path.dirname(PREFS_FILE), { recursive: true });
+  fs.writeFileSync(PREFS_FILE, JSON.stringify(prefs, null, 2) + '\n');
+}
+const defaultThemeId = () => (THEMES.has(prefs.defaultTheme) ? prefs.defaultTheme : settings.defaultTheme);
+let theme = THEMES.get(process.env.THEME) || THEMES.get(defaultThemeId()) || [...THEMES.values()][0];
 // Night market first, then the others in folder order.
 const themeList = () => [...THEMES.values()]
   .sort((a, b) => (a.id === 'night-market' ? -1 : b.id === 'night-market' ? 1 : 0))
   .map((t) => ({ id: t.id, title: t.title, mode: t.mode }));
 
 const ROUTES = { '/': 'scene/index.html', '/control': 'control/index.html' };
-const PUBLIC_DIRS = ['scene', 'control', 'themes', 'music'].map((d) => path.join(root, d) + path.sep);
+const PUBLIC_DIRS = ['scene', 'control', 'themes', 'music', 'sim-avatars'].map((d) => path.join(root, d) + path.sep);
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.gif': 'image/gif',
   '.svg': 'image/svg+xml',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
@@ -66,6 +79,8 @@ const server = http.createServer((req, res) => {
     res.end(sampleAvatarSvg(Number(sample[1])));
     return;
   }
+  // A YouTube link in the playlist, streamed live (nothing saved).
+  if (req.method === 'GET' && url.pathname === '/api/music/yt') { music.streamLink(url.searchParams.get('v') || '', req, res); return; }
   // Music upload from the control page: raw file body, name in ?name=
   if (req.method === 'POST' && url.pathname === '/api/music/upload') {
     const chunks = [];
@@ -143,12 +158,29 @@ function broadcast(msg) {
 // How many real (not muted) scene pages are open. With none, the control page plays the sound.
 function sendScenes() {
   let scenes = 0;
-  for (const c of wss.clients) if (c.readyState === 1 && c.role === 'scene' && !c.muted) scenes++;
-  broadcast({ type: 'clients', scenes });
+  const sizes = []; // window size of each open scene page, to help pick the right scene size
+  for (const c of wss.clients) {
+    if (c.readyState !== 1 || c.role !== 'scene' || c.muted) continue;
+    scenes++;
+    if (c.vp) sizes.push(c.vp);
+  }
+  broadcast({ type: 'clients', scenes, sizes });
 }
+// Scene size on screen: null = fill the window, or { w, h } in px. Kept across restarts.
+const cleanView = (v) => {
+  const w = Math.round(Number(v && v.w)), h = Math.round(Number(v && v.h));
+  return w >= 100 && w <= 7680 && h >= 100 && h <= 7680 ? { w, h } : null;
+};
+let view = cleanView(prefs.view);
 
 // Every game message also goes to the voice, which decides what to read aloud.
-const game = new Game(theme, (msg) => { broadcast(msg); voice.onMessage(msg); });
+// Krathongs from real viewers float on the river for 24 hours (kept in data/krathongs.json).
+const krathongs = new KrathongStore({ file: path.join(root, 'data', 'krathongs.json'), broadcast: (msg) => broadcast(msg) });
+const game = new Game(theme, (msg) => {
+  broadcast(msg);
+  voice.onMessage(msg);
+  krathongs.onGameMessage(msg, theme.id, (id) => game.players.get(id)?.name || '');
+});
 // Your TikTok LIVE: viewers' comments, likes, gifts and joins go into the game like simulated ones.
 const live = new LiveConnector({
   sink: (ev) => game.handle(ev),
@@ -169,7 +201,7 @@ const voice = new Voice({
   getTheme: () => theme,
   getPlayerName: (id) => game.players.get(id)?.name || 'คุณผู้ชม',
 });
-const sim = new Simulator(theme, (ev) => game.handle(ev));
+const sim = new Simulator(theme, (ev) => game.handle(ev), path.join(root, 'sim-avatars'));
 
 // Events typed on the control page get the same checks a live event would.
 function cleanEvent(ev) {
@@ -180,6 +212,7 @@ function cleanEvent(ev) {
   if (ev.type === 'chat') return { type: 'chat', user, text: String(ev.text || '').slice(0, 100) };
   if (ev.type === 'like') return { type: 'like', user, count: Math.min(1000, Math.max(1, Math.floor(Number(ev.count) || 1))) };
   if (ev.type === 'gift') return { type: 'gift', user, coins: Math.min(100000, Math.max(1, Math.floor(Number(ev.coins) || 1))) };
+  if (ev.type === 'follow') return { type: 'follow', user };
   return null;
 }
 
@@ -194,6 +227,8 @@ let roundMin = Math.round(settings.timing.battle / 60);
 game.setBattleSeconds(roundMin * 60);
 const hello = () => ({
   type: 'hello',
+  defaultTheme: defaultThemeId(),
+  view,
   theme,
   themes: themeList(),
   sim: sim.status(),
@@ -226,6 +261,15 @@ wss.on('connection', (ws) => {
       ws.role = m.role === 'scene' ? 'scene' : 'control';
       ws.muted = !!m.muted;
       sendScenes();
+      if (ws.role === 'scene') ws.send(JSON.stringify({ type: 'krathongs', items: krathongs.list() }));
+    } else if (m.cmd === 'viewport') {
+      const w = Math.round(Number(m.w)), h = Math.round(Number(m.h));
+      if (w > 0 && h > 0 && w < 20000 && h < 20000) { ws.vp = { w, h }; sendScenes(); }
+    } else if (m.cmd === 'view') {
+      view = m.auto ? null : cleanView(m);
+      prefs.view = view;
+      savePrefs();
+      broadcast({ type: 'view', view });
     } else if (m.cmd === 'sim') {
       sim.set(m);
       broadcast({ type: 'sim', sim: sim.status() });
@@ -247,6 +291,12 @@ wss.on('connection', (ws) => {
         broadcast(hello());
         broadcast({ type: 'state', state: game.snapshot() });
       }
+    } else if (m.cmd === 'defaultTheme') {
+      if (THEMES.has(m.id)) {
+        prefs.defaultTheme = m.id;
+        savePrefs();
+        broadcast({ type: 'defaultTheme', id: m.id });
+      }
     } else if (m.cmd === 'formation') {
       if (FORMATIONS.includes(m.n)) {
         formation = m.n;
@@ -266,6 +316,8 @@ wss.on('connection', (ws) => {
       game.addHype(Math.max(1, theme.hypeGoal - game.hype));
     } else if (m.cmd === 'clearViewers') {
       game.clearPlayers();
+    } else if (m.cmd === 'clearKrathongs') {
+      krathongs.clear();
     } else if (m.cmd === 'voice') {
       voice.update(m.voice || {});
     } else if (m.cmd === 'liveConnect') {
@@ -279,6 +331,8 @@ wss.on('connection', (ws) => {
       music.command(m);
     } else if (m.cmd === 'musicYoutube') {
       music.youtube(m.url);
+    } else if (m.cmd === 'musicLink') {
+      music.addLink(m.url);
     } else if (m.cmd === 'hostSay') {
       voice.hostSay(m.text);
     } else if (m.cmd === 'voiceTest') {

@@ -84,8 +84,27 @@
     </section>
 
     <section>
+      <h2>ขนาดฉากบนจอ</h2>
+      <div class="row" style="align-items:center">
+        <label class="muted" for="viewW">กว้าง</label>
+        <input id="viewW" type="number" min="100" max="7680" step="1" style="width:90px">
+        <label class="muted" for="viewH">สูง</label>
+        <input id="viewH" type="number" min="100" max="7680" step="1" style="width:90px">
+        <span class="muted">px</span>
+        <button id="viewSet" class="primary">Set</button>
+        <button id="viewAuto">เต็มหน้าต่าง (อัตโนมัติ)</button>
+      </div>
+      <div class="row" id="viewPresets" style="margin-top:6px"></div>
+      <p class="muted" id="viewInfo" style="margin:6px 0 0"></p>
+    </section>
+
+    <section>
       <h2>ธีม</h2>
       <div class="row" id="themes"></div>
+      <div class="row" style="align-items:center;margin:8px 0">
+        <button id="setDefaultTheme">ตั้งฉากนี้เป็นค่าเริ่มต้น</button>
+        <span class="muted" id="defaultThemeInfo"></span>
+      </div>
       <p class="muted" style="margin:0">เปลี่ยนได้ระหว่างไลฟ์ ฉากเปลี่ยนทันที คะแนนรอบนี้จะเริ่มใหม่ และคนดูต้องเลือกฝั่งใหม่ (คนดูและยอดทั้งไลฟ์ยังอยู่) · <a href="/scene/themes.html" target="_blank" style="color:var(--accent)">ดูตัวอย่างทุกธีม</a></p>
       <div id="formWrap" style="display:none; margin-top:10px">
         <div class="row"><span class="muted">จำนวน Top ที่ได้ขึ้นเวที K-POP</span></div>
@@ -170,7 +189,8 @@
         <span id="mUpload" class="muted"></span>
       </div>
       <div class="row">
-        <input id="mYt" type="text" placeholder="วางลิงก์ YouTube แล้วกดดาวน์โหลด">
+        <input id="mYt" type="text" placeholder="วางลิงก์ YouTube">
+        <button id="mYtPlay" class="primary">▶ เล่นจากลิงก์</button>
         <button id="mYtGo">ดาวน์โหลดจาก YouTube</button>
       </div>
       <p id="mYtStatus" class="muted" style="margin:0 0 6px"></p>
@@ -224,6 +244,7 @@
         <input id="addCount" type="number" min="1" max="60" value="10" style="width:80px">
         <button id="addViewers" class="primary">เพิ่มคนดู</button>
         <button id="clearViewers">ล้างคนดูทั้งหมด</button>
+        <button id="clearKrathongs">ล้างกระทงที่ค้างในแม่น้ำ</button>
       </div>
       <p class="muted" style="margin:0">คนดูที่เพิ่มจะเดินเข้าฉาก ทักทาย และเลือกฝั่งแบบสุ่ม แต่จะไม่ส่งของขวัญเอง (ใช้ปุ่มด้านบนแบบ "ในนามคนดูสุ่ม") ในฉากมีได้สูงสุด 60 คน</p>
     </section>
@@ -260,6 +281,17 @@
   $('copy').onclick = () => navigator.clipboard?.writeText(sceneUrl);
 
   const PHASES = { idle: 'พักรอ', battle: 'แข่งขัน', result: 'ประกาศผล' };
+  let defaultTheme = '';
+  let view = null, sceneSizes = [];
+  function renderView() {
+    const vs2 = sceneSizes.length ? sceneSizes.map((s) => `${s.w}×${s.h}`).join(', ') : 'ยังไม่มีหน้าฉากเปิดอยู่';
+    $('viewInfo').textContent = `ตอนนี้: ${view ? `${view.w}×${view.h} px (ฉากอยู่กลางจอ ย่อให้พอดี ไม่ยืด)` : 'เต็มหน้าต่างอัตโนมัติ'} · หน้าต่างฉากที่เปิดอยู่: ${vs2}`;
+    $('viewAuto').className = view ? '' : 'primary';
+  }
+  function setView(w, h) {
+    $('viewW').value = w; $('viewH').value = h;
+    send({ cmd: 'view', w, h });
+  }
   let ws, sim = { running: false, rate: 4 }, theme, themes = [], formation = 5, roundMin = 5, roundMinutes = [];
 
   // ---------- read-aloud ----------
@@ -365,19 +397,20 @@
       row.style.margin = '0 0 4px';
       const playing = i === ms.current && ms.playing;
       row.innerHTML = `<button title="เล่นเพลงนี้">${playing ? '🔊' : '▶'}</button><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${i === ms.current ? 'color:var(--accent)' : ''}">${i + 1}. </span><button title="ลบเพลงนี้">✕</button>`;
-      row.querySelector('span').append(tr.name);
+      row.querySelector('span').append(tr.link ? `🔗 ${tr.name}` : tr.name);
       const [playBtn, delBtn] = row.querySelectorAll('button');
       playBtn.onclick = () => musicCmd('play', { index: i });
-      delBtn.onclick = () => { if (confirm(`ลบเพลง "${tr.name}" ออกจากเครื่อง?`)) musicCmd('remove', { id: tr.id }); };
+      delBtn.onclick = () => { if (confirm(tr.link ? `เอาลิงก์ "${tr.name}" ออกจากรายการ?` : `ลบเพลง "${tr.name}" ออกจากเครื่อง?`)) musicCmd('remove', { id: tr.id }); };
       list.append(row);
     });
     $('mFiles').disabled = ms.tracks.length >= ms.max;
     $('mYtGo').disabled = !ms.ytReady || ms.tracks.length >= ms.max || (ms.download && ms.download.state === 'running');
+    $('mYtPlay').disabled = !ms.ytReady || (ms.download && ms.download.state === 'running');
     const d = ms.download;
     $('mYtStatus').textContent = !ms.ytReady ? 'ไม่พบ tools/yt-dlp.exe'
       : !d ? ''
-      : d.state === 'running' ? `กำลังดาวน์โหลด ${d.title || ''} ${Math.round(d.pct)}%`
-      : d.state === 'done' ? `✓ ได้เพลง ${d.title} แล้ว`
+      : d.state === 'running' ? (d.kind === 'link' ? 'กำลังเปิดลิงก์…' : `กำลังดาวน์โหลด ${d.title || ''} ${Math.round(d.pct)}%`)
+      : d.state === 'done' ? (d.kind === 'link' ? `▶ เล่นจากลิงก์: ${d.title}` : `✓ ได้เพลง ${d.title} แล้ว`)
       : `⚠ ${d.error}`;
     mPlayer.setMusic(ms);
   }
@@ -407,6 +440,7 @@
     }
     $('mFiles').value = '';
   };
+  $('mYtPlay').onclick = () => { const url = $('mYt').value.trim(); if (url) { send({ cmd: 'musicLink', url }); $('mYt').value = ''; } };
   $('mYtGo').onclick = () => { const url = $('mYt').value.trim(); if (url) { send({ cmd: 'musicYoutube', url }); $('mYt').value = ''; } };
 
   // ---------- Built-in Offscreen Broadcast ----------
@@ -565,11 +599,15 @@
     const box = $('themes'); box.innerHTML = '';
     themes.forEach((th, i) => {
       const b = document.createElement('button');
-      b.textContent = `${i + 1}. ${th.title}`;
+      b.textContent = `${i + 1}. ${th.title}${th.id === defaultTheme ? ' ★' : ''}`;
       if (th.id === theme.id) b.className = 'primary';
       b.onclick = () => { if (th.id !== theme.id) send({ cmd: 'theme', id: th.id }); };
       box.append(b);
     });
+    const def = themes.find((th) => th.id === defaultTheme);
+    $('defaultThemeInfo').textContent = `ค่าเริ่มต้นตอนเปิดโปรแกรม: ${def ? def.title : '-'} ★`;
+    $('setDefaultTheme').disabled = theme.id === defaultTheme;
+    $('setDefaultTheme').textContent = theme.id === defaultTheme ? 'ฉากนี้เป็นค่าเริ่มต้นแล้ว' : `ตั้ง "${theme.title}" เป็นค่าเริ่มต้น`;
     $('formWrap').style.display = theme.id === 'kpop' ? '' : 'none';
     const fBox = $('formations'); fBox.innerHTML = '';
     for (const n of [5, 7, 10, 16]) {
@@ -590,7 +628,7 @@
       quick.append(b);
     });
     const actions = (theme.actions || []).map((a) => [a.word, () => chat(a.word)]);
-    for (const [label, fn] of [...actions, ['❤ ×20', () => send({ cmd: 'event', event: { type: 'like', user: me(), count: 20 } })]]) {
+    for (const [label, fn] of [...actions, ['❤ ×20', () => send({ cmd: 'event', event: { type: 'like', user: me(), count: 20 } })], ['⭐ กดติดตาม (พลุ)', () => send({ cmd: 'event', event: { type: 'follow', user: me() } })]]) {
       const b = document.createElement('button'); b.textContent = label; b.onclick = fn; quick.append(b);
     }
     const gifts = $('gifts'); gifts.innerHTML = '';
@@ -609,7 +647,8 @@
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.type === 'hello') {
-        theme = m.theme; themes = m.themes || []; sim = m.sim; formation = m.formation || 5;
+        theme = m.theme; themes = m.themes || []; sim = m.sim; formation = m.formation || 5; defaultTheme = m.defaultTheme || '';
+        view = m.view || null; if (view) { $('viewW').value = view.w; $('viewH').value = view.h; } renderView();
         roundMin = m.roundMin; roundMinutes = m.roundMinutes || [];
         buildButtons(); renderSim(); renderStyles(m.charStyle); renderThemes(); renderRoundMins();
         vs = m.voice; renderVoice();
@@ -624,7 +663,8 @@
       else if (m.type === 'accounts') { accounts = m.accounts || []; renderBroadcast(); }
       else if (m.type === 'broadcast') { broadcastSt = m.broadcast || { state: 'idle' }; renderBroadcast(); }
       else if (m.type === 'voice') { vs = m.voice; renderVoice(); }
-      else if (m.type === 'clients') { scenes = m.scenes; renderVoice(); }
+      else if (m.type === 'clients') { scenes = m.scenes; sceneSizes = m.sizes || []; renderVoice(); renderView(); }
+      else if (m.type === 'view') { view = m.view; renderView(); }
       else if (m.type === 'music') { ms = m.music; renderMusic(); }
       else if (m.type === 'live') renderLive(m.live);
       else if (m.type === 'liveFeed') addFeed(m.item);
@@ -633,6 +673,7 @@
       else if (m.type === 'roundMin') { roundMin = m.m; renderRoundMins(); }
       else if (m.type === 'charStyle') renderStyles(m.style);
       else if (m.type === 'formation') { formation = m.n; renderThemes(); }
+      else if (m.type === 'defaultTheme') { defaultTheme = m.id; renderThemes(); }
       else if (m.type === 'sim') { sim = m.sim; renderSim(); }
       else if (m.type === 'state') {
         const s = m.state, sec = Math.ceil(s.remainingMs / 1000);
@@ -649,10 +690,27 @@
   $('send').onclick = () => { const t = $('msg').value.trim(); if (t) { chat(t); $('msg').value = ''; } };
   $('msg').onkeydown = (e) => { if (e.key === 'Enter') $('send').click(); };
   // Every gift tier in turn, 2.5 s apart, so each effect can be seen on its own.
+  $('viewSet').onclick = () => {
+    const w = Number($('viewW').value), h = Number($('viewH').value);
+    if (!(w >= 100 && w <= 7680 && h >= 100 && h <= 7680)) { alert('ใส่กว้างและสูง 100–7680 px'); return; }
+    setView(Math.round(w), Math.round(h));
+  };
+  for (const [id, e] of [['viewW', 'viewH'], ['viewH', 'viewW']]) $(id).addEventListener('keydown', (ev) => { if (ev.key === 'Enter') $('viewSet').click(); });
+  $('viewAuto').onclick = () => send({ cmd: 'view', auto: true });
+  for (const [w, h] of [[1080, 1920], [720, 1280], [540, 960], [1080, 2340], [1440, 3120], [1920, 1080], [1280, 720]]) {
+    const b = document.createElement('button');
+    b.textContent = `${w}×${h}`;
+    b.onclick = () => setView(w, h);
+    $('viewPresets').append(b);
+  }
+  $('setDefaultTheme').onclick = () => send({ cmd: 'defaultTheme', id: theme.id });
   $('allTiers').onclick = () => theme.giftTiers.forEach((tr, i) => setTimeout(() => gift(tr.min), i * 2500));
   $('sendCoins').onclick = () => { const n = Math.floor(Number($('coins').value)); if (n >= 1) gift(Math.min(n, 100000)); };
   $('addViewers').onclick = () => { const n = Math.floor(Number($('addCount').value)); if (n >= 1) send({ cmd: 'addViewers', n: Math.min(n, 60) }); };
   $('clearViewers').onclick = () => send({ cmd: 'clearViewers' });
+  $('clearKrathongs').onclick = () => {
+    if (confirm('ล้างกระทงทั้งหมดที่ลอยค้างอยู่ (รวมที่เก็บไว้ 24 ชม.) เลยไหม? ลบแล้วกู้คืนไม่ได้')) send({ cmd: 'clearKrathongs' });
+  };
   $('fillHype').onclick = () => send({ cmd: 'fillHype' });
   $('skip').onclick = () => send({ cmd: 'skip' });
   $('reset').onclick = () => send({ cmd: 'reset' });

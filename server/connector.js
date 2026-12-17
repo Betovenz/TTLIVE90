@@ -122,6 +122,12 @@ export class LiveConnector {
       const user = toUser(d.user);
       if (mine() && user) this.emit({ type: 'join', user });
     });
+    if (WebcastEvent.FOLLOW) {
+      conn.on(WebcastEvent.FOLLOW, (d) => {
+        const user = toUser(d.user);
+        if (mine() && user) this.emit({ type: 'follow', user });
+      });
+    }
     conn.on(WebcastEvent.ROOM_USER, (d) => {
       const viewers = Number(d.total ?? d.viewerCount);
       if (mine() && Number.isFinite(viewers)) this.setStatus({ viewers });

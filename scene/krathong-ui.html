@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เลือกแบบกระทง</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#14121f; --panel:#1f1c30; --line:#34304d; --text:#f1eefc; --muted:#a39fbd; --accent:#ffd166; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 Kanit, Tahoma, sans-serif; }
+  main { max-width:1240px; margin:0 auto; padding:24px 16px 40px; }
+  h1 { margin:0 0 4px; font-size:26px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .set { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px 16px 16px; margin-bottom:18px; }
+  .set h2 { margin:0; font-size:20px; }
+  .set h2 b { color:var(--accent); margin-right:8px; }
+  .set p { margin:2px 0 10px; color:var(--muted); }
+  canvas { width:100%; height:auto; display:block; border-radius:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>เลือกแบบกระทง 4 ชุด</h1>
+  <p class="sub">แต่ละแถว: กระทงฟรี (พิมพ์ "ลอย") แล้วไล่ตามของขวัญ 1 · 5 · 10 · 30 · 100 · 299 เหรียญ ยิ่งแพงยิ่งใหญ่และสว่าง</p>
+  <div id="sets"></div>
+</main>
+<script src="/scene/krathong-art.js"></script>
+<script>
+(() => {
+  const FONT = 'Kanit, Tahoma, sans-serif';
+  const CW = 180, H = 270, COLS = ['ฟรี', '1', '5', '10', '30', '100', '299'];
+  const SETS = [
+    { id: 'A', name: 'บัวไล่ระดับ', desc: 'ทรงดอกบัวเหมือนกันทั้งชุด ยิ่งแพงยิ่งมีชั้นกลีบ เทียน และแสงมากขึ้น ดูง่ายที่สุด' },
+    { id: 'B', name: 'วัสดุไล่ระดับ', desc: 'ฟรี = ขนมปัง · ใบตอง · กะลาทอง · คริสตัล · ถาดเงิน · เรือนาคทอง · บัวเพชร' },
+    { id: 'C', name: 'สัตว์หิมพานต์', desc: 'ฟรี = ใบตองเปล่า · ปลา · เต่า · กระต่ายบนจันทร์ · พญานาค · หงส์ทอง · หงส์คู่กระทงใหญ่' },
+    { id: 'D', name: 'แสงสีนีออน', desc: 'ทรงเดียวกันแต่แสงต่างกัน: ฟรีไม่มีแสง → ชมพู → ประกายทอง → กลีบรุ้ง → วงคลื่นแสง → ลำแสงพุ่ง → พลุออโรร่า' },
+  ];
+
+  const art = window.KrathongArt;
+  let t = 0;
+  const canvases = [];
+  const root = document.getElementById('sets');
+  for (const s of SETS) {
+    const el = document.createElement('section'); el.className = 'set';
+    el.innerHTML = `<h2><b>ชุด ${s.id}</b>${s.name}</h2><p>${s.desc}</p>`;
+    const cv = document.createElement('canvas'); cv.width = CW * 7 * 2; cv.height = H * 2; el.appendChild(cv); root.appendChild(el);
+    canvases.push({ cv, id: s.id });
+  }
+  function frame(ms) {
+    t = ms / 1000;
+    for (const { cv, id } of canvases) {
+      const ctx = cv.getContext('2d'); ctx.setTransform(2, 0, 0, 2, 0, 0);
+      const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0a1430'); g.addColorStop(1, '#0e2552');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, CW * 7, H);
+      ctx.strokeStyle = 'rgba(160,200,255,0.06)'; ctx.lineWidth = 1; for (let yy = 30; yy < H; yy += 18) { ctx.beginPath(); ctx.moveTo(0, yy + Math.sin(t + yy) * 2); ctx.lineTo(CW * 7, yy); ctx.stroke(); }
+      COLS.forEach((_, i) => {
+        const x = CW * i + CW / 2, y = 175 + Math.sin(t * 2.5 + i) * 3;
+        if (i) { ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.moveTo(CW * i, 10); ctx.lineTo(CW * i, H - 10); ctx.stroke(); }
+        art.drawAt(ctx, id, i, x, y, t);
+        art.label(ctx, x, 228, i ? `${COLS[i]} เหรียญ` : 'ฟรี · พิมพ์ "ลอย"', i >= 5);
+      });
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

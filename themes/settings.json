@@ -1,6 +1,6 @@
 {
   "defaultTheme": "kpop",
-  "characterStyles": { "A": "ชิบิการ์ตูน", "C": "สติกเกอร์โมจิ", "D": "สัตว์มาสคอต", "E": "คนสไตล์เคป็อบ" },
+  "characterStyles": { "A": "ชิบิการ์ตูน", "C": "สติกเกอร์โมจิ", "D": "สัตว์มาสคอต", "E": "คนสไตล์เคป็อบ", "F": "ชุดไทยลอยกระทง" },
   "characterStyle": "E",
   "timing": { "idle": 90, "battle": 300, "result": 20, "doubleLast": 30 },
   "pointsPerCoin": 10,

@@ -554,6 +554,160 @@
     return { hand: hR, top: hy - (L.hair === 'beret' ? 35 : 27) };
   }
 
+  // ---------- F: Thai traditional / Loy Krathong ----------
+  const THAI_SILK = ['#e86898', '#f2b84b', '#4eb8b0', '#7e6bd6', '#d64550', '#4f86d6', '#3ca374', '#d97b48'];
+  const THAI_SBAI = ['#ffd6e6', '#ffe9a6', '#d4f5ec', '#e5dcff', '#fff5dc', '#ffcad4', '#c9e8ff'];
+  const THAI_GOLD = '#f4c44e';
+
+  function drawF(ctx, L, o) {
+    const sw = o.pose === 'walk' ? Math.sin(o.t * 8 + L.seed) : 0;
+    const sway = Math.sin(o.t * 2.2 + L.seed) * 1.1;
+    const hipY = -28, shY = -58, hy = -82;
+    let hL = [-18, -32 + sway], hR = [18, -32 - sway];
+    if (o.pose === 'walk') { hL = [-18 + sw * 4, -33]; hR = [18 + sw * 4, -33]; }
+    if (o.pose === 'cheer') { const w = Math.sin(o.t * 11) * 3; hL = [-24, -78 + w]; hR = [24, -78 - w]; }
+    if (o.pose === 'hold') hR = [18, -44];
+
+    const footL = -6 + sw * 3.5, footR = 6 - sw * 3.5;
+    const liftL = Math.max(0, sw) * 4, liftR = Math.max(0, -sw) * 4;
+
+    // Back hair
+    ctx.fillStyle = L.hairColor; ctx.strokeStyle = OL; ctx.lineWidth = 2.4; ctx.lineJoin = 'round';
+    if (L.thaiGender === 'f') {
+      if (L.thaiHair === 'bun') {
+        ell(ctx, 0, hy - 25, 10, 9, L.hairColor, OL);
+        // Gold hairpin (ปิ่น)
+        ctx.strokeStyle = THAI_GOLD; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.moveTo(-12, hy - 28); ctx.lineTo(13, hy - 22); ctx.stroke();
+        ell(ctx, 14, hy - 22, 3, 3, THAI_GOLD, OL, 0, 1.5);
+      } else if (L.thaiHair === 'long') {
+        ctx.beginPath();
+        ctx.moveTo(-24, hy - 4); ctx.lineTo(-26, -34); ctx.quadraticCurveTo(0, -24, 26, -34); ctx.lineTo(24, hy - 4);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else {
+        ell(ctx, 16, hy + 8, 8, 13, L.hairColor, OL, -0.2);
+      }
+    }
+
+    // Legs & Thai shoes
+    if (L.thaiGender === 'f' && L.thaiBottom === 'sin') {
+      // Feet peeking below long sinh skirt
+      ell(ctx, footL - 1, -3 - liftL, 6, 3.8, L.shoe, OL, 0, 2.2);
+      ell(ctx, footR + 1, -3 - liftR, 6, 3.8, L.shoe, OL, 0, 2.2);
+      // Long Thai Phasinn (ผ้าซิ่น) with gold hem
+      ctx.beginPath();
+      ctx.moveTo(-12, hipY - 2); ctx.lineTo(12, hipY - 2);
+      ctx.lineTo(15, -5); ctx.quadraticCurveTo(0, -2, -15, -5);
+      ctx.closePath();
+      ctx.fillStyle = L.bottom; ctx.fill();
+      ctx.save(); ctx.clip();
+      ctx.fillStyle = THAI_GOLD; ctx.fillRect(-18, -11, 36, 4);
+      ctx.fillStyle = shade(L.bottom, -0.22); ctx.fillRect(5, hipY - 4, 14, 30);
+      ctx.restore();
+      ctx.strokeStyle = OL; ctx.lineWidth = 2.4; ctx.stroke();
+    } else {
+      // Jong Kraben (โจงกระเบน) + white socks + shoes
+      limb(ctx, -6, -18, footL, -4 - liftL, 6.5, L.thaiGender === 'm' ? '#f5f2fa' : L.skin);
+      limb(ctx, 6, -18, footR, -4 - liftR, 6.5, L.thaiGender === 'm' ? '#f5f2fa' : L.skin);
+      ell(ctx, footL - 1, -3 - liftL, 6.4, 4, L.shoe, OL, 0, 2.2);
+      ell(ctx, footR + 1, -3 - liftR, 6.4, 4, L.shoe, OL, 0, 2.2);
+      // Puffy Jong Kraben
+      ctx.beginPath();
+      ctx.moveTo(-13, hipY - 2); ctx.lineTo(13, hipY - 2);
+      ctx.quadraticCurveTo(18, -14, 10, -11); ctx.lineTo(0, -14);
+      ctx.lineTo(-10, -11); ctx.quadraticCurveTo(-18, -14, -13, hipY - 2);
+      ctx.closePath();
+      ctx.fillStyle = L.bottom; ctx.fill(); ctx.strokeStyle = OL; ctx.lineWidth = 2.4; ctx.stroke();
+      ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(0, hipY); ctx.lineTo(0, -14); ctx.stroke();
+    }
+
+    // Torso (Sbai for women / Raj Pattern jacket for men)
+    if (L.thaiGender === 'f') {
+      // Bare shoulders + strapless top + diagonal Sbai (สไบเฉียง)
+      ctx.beginPath();
+      ctx.moveTo(-12, shY + 2); ctx.quadraticCurveTo(0, shY - 1, 12, shY + 2);
+      ctx.lineTo(13, hipY + 1); ctx.quadraticCurveTo(0, hipY + 4, -13, hipY + 1);
+      ctx.closePath();
+      ctx.fillStyle = L.skin; ctx.fill(); ctx.strokeStyle = OL; ctx.lineWidth = 2.4; ctx.stroke();
+
+      // Sbai sash draped diagonally across torso
+      ctx.beginPath();
+      ctx.moveTo(-12, shY + 1); ctx.lineTo(-2, shY + 1);
+      ctx.lineTo(13, hipY + 1); ctx.lineTo(-13, hipY + 1);
+      ctx.closePath();
+      ctx.fillStyle = L.top; ctx.fill();
+      ctx.save(); ctx.clip();
+      ctx.strokeStyle = THAI_GOLD; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(-3, shY); ctx.lineTo(14, hipY + 2); ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = OL; ctx.lineWidth = 2.2; ctx.stroke();
+
+      // Gold Thai belt (เข็มขัดทอง)
+      ctx.fillStyle = THAI_GOLD; ctx.fillRect(-13, hipY - 3, 26, 4.5);
+      ctx.strokeStyle = OL; ctx.lineWidth = 1.6; ctx.strokeRect(-13, hipY - 3, 26, 4.5);
+
+      // Arms (bare skin + gold bangle)
+      limb(ctx, -12, shY + 5, hL[0], hL[1], 6.4, L.skin);
+      limb(ctx, 12, shY + 5, hR[0], hR[1], 6.4, L.skin);
+      ell(ctx, hL[0], hL[1], 4.2, 4.2, L.skin, OL, 0, 2);
+      ell(ctx, hR[0], hR[1], 4.2, 4.2, L.skin, OL, 0, 2);
+    } else {
+      // Men's Raj Pattern jacket (เสื้อราชปะแตน) with 5 gold buttons
+      ctx.beginPath();
+      ctx.moveTo(-13, shY); ctx.quadraticCurveTo(0, shY - 3, 13, shY);
+      ctx.lineTo(14, hipY + 1); ctx.quadraticCurveTo(0, hipY + 4, -14, hipY + 1);
+      ctx.closePath();
+      ctx.fillStyle = L.top; ctx.fill(); ctx.strokeStyle = OL; ctx.lineWidth = 2.4; ctx.stroke();
+      // Standing collar + waist sash
+      ctx.fillStyle = L.top; ctx.fillRect(-5, shY - 5, 10, 6);
+      ctx.strokeRect(-5, shY - 5, 10, 6);
+      ctx.fillStyle = L.bottom; ctx.fillRect(-13.5, hipY - 4, 27, 5);
+      for (let b = 0; b < 4; b++) ell(ctx, 0, shY + 5 + b * 5.5, 1.7, 1.7, THAI_GOLD);
+      // Long sleeves
+      limb(ctx, -13, shY + 4, hL[0], hL[1], 6.8, L.top);
+      limb(ctx, 13, shY + 4, hR[0], hR[1], 6.8, L.top);
+      ell(ctx, hL[0], hL[1], 4.2, 4.2, L.skin, OL, 0, 2);
+      ell(ctx, hR[0], hR[1], 4.2, 4.2, L.skin, OL, 0, 2);
+    }
+
+    // Head + ears + face
+    ell(ctx, -21, hy + 3, 3.8, 4.8, L.skin, OL, 0, 2.2);
+    ell(ctx, 21, hy + 3, 3.8, 4.8, L.skin, OL, 0, 2.2);
+    if (L.thaiGender === 'f') {
+      ell(ctx, -21, hy + 8, 2.2, 2.2, THAI_GOLD);
+      ell(ctx, 21, hy + 8, 2.2, 2.2, THAI_GOLD);
+    }
+    ell(ctx, 0, hy, 22, 20.5, L.skin, OL, 0, 2.4);
+    chibiEyes(ctx, o, L, hy + 2.5, 7.8);
+    blush(ctx, hy + 9.5, 13);
+    chibiMouth(ctx, o.pose === 'cheer' ? 'open' : 'smile', 0, hy + 11.5);
+
+    // Front hair + flower tucked behind ear
+    ctx.fillStyle = L.hairColor; ctx.strokeStyle = OL; ctx.lineWidth = 2.4; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-22, hy + (L.thaiGender === 'f' ? 6 : 2));
+    ctx.bezierCurveTo(-26, hy - 29, 26, hy - 29, 22, hy + (L.thaiGender === 'f' ? 6 : 2));
+    if (L.thaiGender === 'f') {
+      ctx.lineTo(18, hy - 4); ctx.quadraticCurveTo(8, hy - 14, 0, hy - 14);
+      ctx.quadraticCurveTo(-8, hy - 14, -18, hy - 4);
+    } else {
+      ctx.lineTo(19, hy - 5); ctx.lineTo(9, hy - 11); ctx.lineTo(2, hy - 6); ctx.lineTo(-8, hy - 12); ctx.lineTo(-19, hy - 5);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    // Frangipani / jasmine flower ornament for women
+    if (L.thaiGender === 'f') {
+      const fx = -16, fy = hy - 11;
+      for (let p = 0; p < 5; p++) {
+        const a = (p * TAU) / 5;
+        ell(ctx, fx + Math.cos(a) * 4, fy + Math.sin(a) * 4, 3.2, 2.2, '#fff9e6', OL, a, 1.3);
+      }
+      ell(ctx, fx, fy, 2.2, 2.2, THAI_GOLD);
+    }
+
+    return { hand: hR, top: hy - (L.thaiGender === 'f' && L.thaiHair === 'bun' ? 35 : 26) };
+  }
+
   // ---------- looks ----------
   const SKIN = ['#f9d7b9', '#f1c39b', '#e3ab80', '#c98a5a', '#9a6440'];
   const HAIR = ['#1f1a1c', '#3b2a20', '#5a3a24', '#8a5a32', '#c98a4b', '#2d2a4a', '#7a3b5a'];
@@ -584,10 +738,19 @@
       L.acc = pick(r, ['clip', 'shades', 'choker', 'none']);
       L.earring = r() < 0.65;
     }
+    if (style === 'F') {
+      L.thaiGender = r() < 0.65 ? 'f' : 'm';
+      L.thaiHair = pick(r, ['bun', 'long', 'half']);
+      L.thaiBottom = r() < 0.65 ? 'sin' : 'jong';
+      L.bottom = pick(r, THAI_SILK);
+      L.top = L.thaiGender === 'f' ? pick(r, THAI_SBAI) : pick(r, ['#f8f6ef', '#fff2d6', '#e6f0ff', '#f3e8ff']);
+      L.shoe = pick(r, ['#d8b25a', '#f2f0ea', '#4a3022']);
+      L.hairColor = pick(r, ['#1a171c', '#2b1e1a', '#3d2a22']);
+    }
     return L;
   }
 
-  const DRAW = { A: drawA, B: drawB, C: drawC, D: drawD, E: drawE };
+  const DRAW = { A: drawA, B: drawB, C: drawC, D: drawD, E: drawE, F: drawF };
   function draw(ctx, style, look, x, y, s, o = {}) {
     const opts = { pose: o.pose || 'idle', t: o.t || 0 };
     ctx.save();
@@ -605,6 +768,7 @@
       C: { name: 'สติกเกอร์โมจิ' },
       D: { name: 'สัตว์มาสคอต' },
       E: { name: 'คนสไตล์เคป็อบ' },
+      F: { name: 'ชุดไทยลอยกระทง' },
     },
     makeLook,
     draw,
