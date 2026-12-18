@@ -93,6 +93,7 @@
     'พักพรีวิว (ลดกระตุก)': 'Pause Preview (Save CPU)',
     'ตอนนี้:': 'Current:',
     'อ่าน': 'Read',
+    '· ล่าสุดอ่านด้วย': '· Last read via',
   };
 
   const PH = {
@@ -121,8 +122,12 @@
         const raw = origText.get(node);
         const trimmed = raw.trim();
         if (!trimmed) continue;
-        if (lang === 'en' && DICT[trimmed]) {
-          node.nodeValue = raw.replace(trimmed, DICT[trimmed]);
+        if (lang === 'en') {
+          if (DICT[trimmed]) {
+            node.nodeValue = raw.replace(trimmed, DICT[trimmed]);
+          } else if (trimmed.startsWith('· ล่าสุดอ่านด้วย ')) {
+            node.nodeValue = raw.replace('· ล่าสุดอ่านด้วย ', '· Last read via ');
+          }
         } else if (lang === 'th') {
           node.nodeValue = raw;
         }
